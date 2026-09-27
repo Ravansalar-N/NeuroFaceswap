@@ -1,0 +1,448 @@
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import os
+from torch.autograd import Variable
+from .base_model import BaseModel
+from . import networks
+import subprocess # Maybe used for external scripts
+import shutil # For file operations
+# --- ADD THIS LINE ---
+import tempfile
+from PIL import Image
+import pandas as pd
+from torch.optim import lr_scheduler
+from .pcgrad import PCGrad
+
+from .OpenGraphAU_models.ANFL import MEFARG
+from collections import OrderedDict
+# from OpenGraphAU_models.resnet import resnet18, resnet50, resnet101
+# from OpenGraphAU_models.graph import normalize_digraph
+# from OpenGraphAU_models.basic_block import *
+
+class DifferentiableAU(nn.Module):
+    def __init__(self, device='cuda'):
+        super(DifferentiableAU, self).__init__()
+        self.device = device
+        
+        # بارگذاری مدل ResMaskNet که Py-Feat از آن استفاده می‌کند
+        # این مدل ۱۷ تا AU را خروجی می‌دهد
+        self.model = ResMaskNet()
+        
+        # بارگذاری وزن‌های پیش‌فرض (این فایل معمولا در اولین اجرای py-feat دانلود می‌شود)
+        # مسیر وزن‌ها را از منابع py-feat پیدا می‌کنیم
+        weight_path = get_resource_path("resmasknet_multi_label_state_dict.pth")
+        state_dict = torch.load(weight_path, map_location=device)
+        self.model.load_state_dict(state_dict)
+        
+        self.model.to(device)
+        self.model.eval() # قرار دادن در حالت Evaluation
+        
+        # فریز کردن تمام پارامترها (چون نمی‌خواهید این مدل آموزش ببیند)
+        for param in self.model.parameters():
+            param.requires_grad = False
+        
+        self.mean = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1).to(self.device)
+        self.std = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1).to(self.device)
+
+    def forward(self, x):
+        """
+        x: [B, 3, 224, 224] Tensor در بازه [-1, 1]
+        """
+        # 1. تبدیل بازه [-1, 1] به [0, 1] برای مدل
+        x = (x + 1.0) / 2.0
+
+        x = (x - self.mean) / self.std
+        
+        au_output = self.model(x)
+        
+        return au_output
+
+
+
+class SpecificNorm(nn.Module):
+    def __init__(self, epsilon=1e-8):
+        """
+            @notice: avoid in-place ops.
+            https://discuss.pytorch.org/t/encounter-the-runtimeerror-one-of-the-variables-needed-for-gradient-computation-has-been-modified-by-an-inplace-operation/836/3
+        """
+        super(SpecificNorm, self).__init__()
+        self.mean = np.array([0.485, 0.456, 0.406])
+        self.mean = torch.from_numpy(self.mean).float().cuda()
+        self.mean = self.mean.view([1, 3, 1, 1])
+
+        self.std = np.array([0.229, 0.224, 0.225])
+        self.std = torch.from_numpy(self.std).float().cuda()
+        self.std = self.std.view([1, 3, 1, 1])
+
+    def forward(self, x):
+        mean = self.mean.expand([1, 3, x.shape[2], x.shape[3]])
+        std = self.std.expand([1, 3, x.shape[2], x.shape[3]])
+
+        x = (x - mean) / std
+
+        return x
+
+class fsModel(BaseModel):
+    def name(self):
+        return 'fsModel'
+
+    def initialize(self, opt):
+        BaseModel.initialize(self, opt)
+        if opt.resize_or_crop != 'none' or not opt.isTrain:  # when training at full res this causes OOM
+            torch.backends.cudnn.benchmark = True
+        self.isTrain = opt.isTrain
+        self.phase = opt.phase
+
+        device = torch.device("cuda:0")
+
+        if opt.crop_size == 224:
+            from .fs_networks import Generator_Adain_Upsample, Discriminator
+        elif opt.crop_size == 512:
+            from .fs_networks_512 import Generator_Adain_Upsample, Discriminator
+
+        # Generator network
+        self.netG = Generator_Adain_Upsample(input_nc=3, output_nc=3, latent_size=512, n_blocks=9, deep=False)
+        self.netG.to(device)
+
+        # Id networ
+        netArc_checkpoint = opt.Arc_path
+        #print(netArc_checkpoint)
+        netArc_checkpoint = torch.load(netArc_checkpoint, map_location=torch.device("cpu"), weights_only=False)
+        self.netArc = netArc_checkpoint
+        self.netArc = self.netArc.to(device)
+        self.netArc.eval()
+
+        # Discriminator network
+        if opt.gan_mode == 'original':
+            use_sigmoid = True
+        else:
+            use_sigmoid = False
+        self.netD1 = Discriminator(input_nc=3, use_sigmoid=use_sigmoid)
+        self.netD2 = Discriminator(input_nc=3, use_sigmoid=use_sigmoid)
+        self.netD1.to(device)
+        self.netD2.to(device)
+
+        self.netAU = MEFARG(num_main_classes=27, num_sub_classes=14, backbone=opt.AU_backbone, neighbor_num=4, metric='dots')
+        self.netAU = self.load_state_dict(self.netAU, 
+            '/home/fatemeh/PD-face/PD_Face_Avatar/SimSwap/OpenGraphAU_ckp/OpenGprahAU-ResNet50_second_stage.pth') 
+        self.netAU = self.netAU.to(device)
+        self.netAU.eval()
+
+        self.numAU = 25
+        self.lambda_au = [0.0] * self.numAU
+        if opt.load_lambda_au:
+            loaded = np.load(opt.lambda_au_path)
+            self.lambda_au = torch.tensor(loaded, dtype=torch.float32, device=device)
+        else:
+            for idx, val in zip(self.opt.lambda_au_indices, self.opt.lambda_au_values):
+                self.lambda_au[idx] = val
+            self.lambda_au = torch.tensor(self.lambda_au, dtype=torch.float32, device=device)
+        self.au_threshold = self.opt.au_threshold
+        #
+        self.spNorm =SpecificNorm()
+        self.downsample = nn.AvgPool2d(3, stride=2, padding=[1, 1], count_include_pad=False)
+
+        # load networks
+        if opt.continue_train or opt.phase=='test' or opt.phase == 'conf':  # or opt.load_pretrain:
+            pretrained_path =  opt.load_pretrain
+        else:
+            pretrained_path = 'checkpoints/people' #if self.isTrain else opt.load_pretrain
+        
+        print (pretrained_path)
+        self.load_network(self.netG, 'G', opt.which_epoch, pretrained_path)
+        self.load_network(self.netD1, 'D1', opt.which_epoch, pretrained_path)
+        self.load_network(self.netD2, 'D2', opt.which_epoch, pretrained_path)
+
+
+        if self.isTrain:
+            # define loss functions
+            # self.loss_filter = self.init_loss_filter(not opt.no_ganFeat_loss, not opt.no_au_loss)
+
+            self.criterionGAN = networks.GANLoss(opt.gan_mode, tensor=self.Tensor, opt=self.opt)
+            self.criterionFeat = nn.L1Loss()
+            self.criterionRec = nn.L1Loss()
+            # self.criterionAU = nn.MSELoss()
+
+           # initialize optimizers
+
+            # optimizer G
+            params = list(self.netG.parameters())
+            if opt.pcgrad:
+                self.base_optimizer = torch.optim.Adam(params, lr=opt.lr, betas=(opt.beta1, 0.999))
+
+                self.optimizer_G = PCGrad(self.base_optimizer)
+                self.scheduler_G = lr_scheduler.StepLR(self.base_optimizer, step_size=opt.niter_decay, gamma=0.1)
+            else:
+                self.optimizer_G = torch.optim.Adam(params, lr=opt.lr, betas=(opt.beta1, 0.999))   
+                self.scheduler_G = lr_scheduler.StepLR(self.optimizer_G, step_size=opt.niter_decay, gamma=0.1)
+
+
+            # optimizer D
+            params = list(self.netD1.parameters()) + list(self.netD2.parameters())
+            self.optimizer_D = torch.optim.Adam(params, lr=opt.lr*0.1, betas=(opt.beta1, 0.999))
+            self.scheduler_D = lr_scheduler.StepLR(self.optimizer_D, step_size=opt.niter_decay, gamma=0.1)
+
+    def load_state_dict(self, model, path):
+        checkpoints = torch.load(path,map_location=torch.device('cpu'), weights_only=False)
+        state_dict = checkpoints['state_dict']
+        new_state_dict = OrderedDict()
+        for k, v in state_dict.items():
+            if 'module.' in k:
+                k = k[7:]  # remove `module.`
+            new_state_dict[k] = v
+        # load params
+        model.load_state_dict(new_state_dict,strict=False)
+        return model
+
+
+    def _gradinet_penalty_D(self, netD, img_att, img_fake):
+        # interpolate sample
+        bs = img_fake.shape[0]
+        alpha = torch.rand(bs, 1, 1, 1).expand_as(img_fake).cuda()
+        interpolated = Variable(alpha * img_att + (1 - alpha) * img_fake, requires_grad=True)
+        pred_interpolated = netD.forward(interpolated)
+        pred_interpolated = pred_interpolated[-1]
+
+        # compute gradients
+        grad = torch.autograd.grad(outputs=pred_interpolated,
+                                   inputs=interpolated,
+                                   grad_outputs=torch.ones(pred_interpolated.size()).cuda(),
+                                   retain_graph=True,
+                                   create_graph=True,
+                                   only_inputs=True)[0]
+
+        # penalize gradients
+        grad = grad.view(grad.size(0), -1)
+        grad_l2norm = torch.sqrt(torch.sum(grad ** 2, dim=1))
+        loss_d_gp = torch.mean((grad_l2norm - 1) ** 2)
+
+        return loss_d_gp
+
+    def cosin_metric(self, x1, x2):
+        #return np.dot(x1, x2) / (np.linalg.norm(x1) * np.linalg.norm(x2))
+        return torch.sum(x1 * x2, dim=1) / (torch.norm(x1, dim=1) * torch.norm(x2, dim=1))
+    
+    def ID_latent(self, img_id):
+        # img_id: tensor, [0,1]
+        img_id_112      = F.interpolate(img_id,size=(112,112))#, mode='bicubic'
+        img_id_112      = self.spNorm(img_id_112)
+        latent_id       = self.netArc(img_id_112)
+        return F.normalize(latent_id, p=2, dim=1)
+
+    def forward(self, img_id, img_att, latent_id, for_G=True, mode='train'):
+        loss_D_fake, loss_D_real, loss_D_GP = 0, 0, 0
+        loss_G_GAN, loss_G_GAN_Feat, loss_G_AU, loss_G_ID, loss_G_Rec = 0,0,0,0,0
+        # img_att:(-1,1),   img_fake:(0,1)
+        img_fake = self.netG.forward(img_att, latent_id)  
+        img_att = (img_att + 1)/2  #(0,1)
+        # print(f'source range:{img_att.min()}, {img_att.max()}')
+        # print(f'fake range:{img_fake.min()}, {img_fake.max()}')
+        img_fake_downsample = self.downsample(img_fake)
+        img_att_downsample = self.downsample(img_att)
+        
+        if mode == 'train':
+            
+            if not for_G:
+
+                # D_Fake
+                fea1_fake = self.netD1.forward(img_fake.detach())
+                fea2_fake = self.netD2.forward(img_fake_downsample.detach())
+                pred_fake = [fea1_fake, fea2_fake]
+                loss_D_fake = self.criterionGAN(pred_fake, False, for_discriminator=True)
+
+
+                # D_real
+                fea1_real = self.netD1.forward(img_att)
+                fea2_real = self.netD2.forward(img_att_downsample)
+                pred_real = [fea1_real, fea2_real]
+                fea_real = [fea1_real, fea2_real]
+                loss_D_real = self.criterionGAN(pred_real, True, for_discriminator=True)
+                #print('=====================D_Real========================')
+
+                # D_GP
+
+                loss_D_GP = 0
+                return [loss_D_GP, loss_D_real, loss_D_fake], img_fake
+
+            else:
+                
+                # G_GAN
+                fea1_fake = self.netD1.forward(img_fake)
+                fea2_fake = self.netD2.forward(img_fake_downsample)
+                #pred_fake = [fea1_fake[-1], fea2_fake[-1]]
+                pred_fake = [fea1_fake, fea2_fake]
+                fea_fake = [fea1_fake, fea2_fake]
+                loss_G_GAN = self.criterionGAN(pred_fake, True, for_discriminator=False)
+
+                # GAN feature matching loss
+                fea1_real = self.netD1.forward(img_att)
+                fea2_real = self.netD2.forward(img_att_downsample)
+                pred_real = [fea1_real, fea2_real]
+                fea_real = [fea1_real, fea2_real]
+                n_layers_D = 4
+                num_D = 2
+                if not self.opt.no_ganFeat_loss:
+                    feat_weights = 4.0 / (n_layers_D + 1)
+                    D_weights = 1.0 / num_D
+                    for i in range(num_D):
+                        for j in range(0, len(fea_fake[i]) - 1):
+                            loss_G_GAN_Feat += D_weights * feat_weights * \
+                                            self.criterionFeat(fea_fake[i][j],
+                                                                fea_real[i][j].detach()) * self.opt.lambda_feat
+
+
+                #G_ID
+                img_fake_down = F.interpolate(img_fake, size=(112,112))
+                img_fake_down = self.spNorm(img_fake_down)
+                latent_fake = self.netArc(img_fake_down)
+                
+                loss_G_ID = (1 - torch.mean(self.cosin_metric(latent_fake, latent_id)))* self.opt.lambda_id
+
+                #G_Rec
+                loss_G_Rec = self.criterionRec(img_fake, img_att) * self.opt.lambda_rec
+
+                #G_AU
+                # au_real, au_cols, _, _ = self.extract_AU(img_att)
+                # au_real = torch.from_numpy(au_real).float().to(img_att.device)
+
+                # au_fake, _ , _, _ = self.extract_AU(img_fake)
+                # au_fake = torch.from_numpy(au_fake).float().to(img_att.device)
+
+                # ---- تبدیل lambda_au به tensor ----
+                # lambda_au = torch.tensor(self.opt.lambda_au, dtype=torch.float32).to(img_att.device)  # (17,)
+                img_att_forAU = self.spNorm(img_att)
+                img_fake_forAU = self.spNorm(img_fake)
+                with torch.no_grad():
+                    au_real = self.netAU(img_att_forAU)[:, :self.numAU].detach()
+                au_fake = self.netAU(img_fake_forAU)[:, :self.numAU]
+                
+                delta_au = au_fake - au_real
+                per_au_loss = F.smooth_l1_loss(delta_au, torch.zeros_like(delta_au), beta=0.05, reduction='none')
+                per_au_loss = 100*per_au_loss.mean(dim=0) 
+                # au_real = self.netAU(img_att_forAU)[:, :self.numAU]
+                # au_fake = self.netAU(img_fake_forAU)[:, :self.numAU]
+                # print(au_real.shape)
+                # print(au_real, au_fake)
+                # ---- محاسبه MSE بدون reduction ----
+                # خروجی shape: (B, self.numAU)
+                # per_au_loss = 1000 * (au_fake - au_real) ** 2
+                
+                # per_au_loss = per_au_loss.mean(dim=0)
+
+                weighted_au_loss = per_au_loss * self.lambda_au  # (self.numAU,)
+
+                # loss_G_AU = weighted_au_loss.mean()
+                # loss_G_AU = (self.opt.lambda_au_factor *100) * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
+                loss_G_AU = (self.opt.lambda_au_factor) * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
+
+
+                return [loss_G_GAN[0], loss_G_GAN_Feat, loss_G_AU, loss_G_ID, loss_G_Rec, per_au_loss.mean()], img_fake
+
+        
+        elif mode=='test':
+            # فاز ارزیابی سریع و سبک (ادغام شده تست و confusion)
+            # 1. ID Loss
+            img_fake_down = F.interpolate(img_fake, size=(112, 112))
+            img_fake_down = self.spNorm(img_fake_down)
+            latent_fake = self.netArc(img_fake_down)
+            latent_fake = F.normalize(latent_fake, p=2, dim=1)
+            
+            loss_G_ID = (1 - torch.mean(self.cosin_metric(latent_fake, latent_id))) #* self.opt.lambda_id
+
+            # 2. AU Loss & Classification info (Confusion Matrix)
+                        
+            img_att_forAU = self.spNorm(img_att)
+            img_fake_forAU = self.spNorm(img_fake)
+            
+            au_real = self.netAU(img_att_forAU)[:, :self.numAU]
+            au_fake = self.netAU(img_fake_forAU)[:, :self.numAU]
+            delta_au = au_fake - au_real
+            per_au_loss = F.smooth_l1_loss(delta_au, torch.zeros_like(delta_au), beta=0.05, reduction='none')
+            per_au_loss = 100 * per_au_loss.mean(dim=0)  
+
+            # print(au_real, au_fake)
+            # محاسبه فاصله به صورت بچ
+            # per_au_loss = (1000 * (au_fake - au_real) ** 2).mean(dim=0) # خروجی (17,) یا (18,) بسته به تعداد AUها
+            # if ((au_fake_cl[:, 13]- au_real_cl[:,13])**2).mean() != 0:
+            #     print(((au_fake[:,13]- au_real[:,13])**2).mean(), ((au_fake_cl[:, 13]- au_real_cl[:,13])**2).mean())
+            # loss_G_AU = (per_au_loss * self.lambda_au).mean()
+
+            # weighted_au_loss = self.opt.lambda_au_factor * per_au_loss * self.lambda_au
+            weighted_au_loss =  per_au_loss * self.lambda_au
+            loss_G_AU = self.opt.lambda_au_factor * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
+
+            # 3. feature matching loss
+            fea1_fake = self.netD1.forward(img_fake)
+            fea2_fake = self.netD2.forward(img_fake_downsample)
+            fea_fake = [fea1_fake, fea2_fake]
+            fea1_real = self.netD1.forward(img_att)
+            fea2_real = self.netD2.forward(img_att_downsample)
+            pred_real = [fea1_real, fea2_real]
+            fea_real = [fea1_real, fea2_real]
+            n_layers_D = 4
+            num_D = 2
+            if not self.opt.no_ganFeat_loss:
+                feat_weights = 4.0 / (n_layers_D + 1)
+                D_weights = 1.0 / num_D
+                for i in range(num_D):
+                    for j in range(0, len(fea_fake[i]) - 1):
+                        loss_G_GAN_Feat += D_weights * feat_weights * \
+                                        self.criterionFeat(fea_fake[i][j],
+                                                            fea_real[i][j].detach()) #* self.opt.lambda_feat
+
+             
+            # 4. G_Rec
+            loss_G_Rec = self.criterionRec(img_fake, img_att) #* self.opt.lambda_rec   
+
+            # 5. au binary agreement
+            au_real_bin = (au_real >= self.au_threshold).float()
+            au_fake_bin = (au_fake >= self.au_threshold).float()
+
+            pau_agreement = (
+                au_real_bin == au_fake_bin
+            ).float().mean(dim=0)    
+
+
+            # خروجی‌ها را در یک دیکشنری ساختاریافته برمی‌گردانیم
+            eval_results = {
+                "loss_id": loss_G_ID,
+                "loss_au": loss_G_AU,
+                "per_au_loss": per_au_loss.detach().cpu().numpy(),
+                "loss_feat": loss_G_GAN_Feat,
+                "loss_rec": loss_G_Rec,
+                "pau_agreement": pau_agreement.detach().cpu().numpy(),
+                "pau_fake": au_fake.detach().cpu().numpy(),
+                "pau_real": au_real.detach().cpu().numpy()
+            }
+            return eval_results, img_fake
+
+    def save(self, which_epoch):
+        self.save_network(self.netG, 'G', which_epoch, self.gpu_ids)
+        self.save_network(self.netD1, 'D1', which_epoch, self.gpu_ids)
+        self.save_network(self.netD2, 'D2', which_epoch, self.gpu_ids)
+        '''if self.gen_features:
+            self.save_network(self.netE, 'E', which_epoch, self.gpu_ids)'''
+
+    def update_fixed_params(self):
+        # after fixing the global generator for a number of iterations, also start finetuning it
+        params = list(self.netG.parameters())
+        if self.gen_features:
+            params += list(self.netE.parameters())
+        self.optimizer_G = torch.optim.Adam(params, lr=self.opt.lr, betas=(self.opt.beta1, 0.999))
+        if self.opt.verbose:
+            print('------------ Now also finetuning global generator -----------')
+
+    def update_learning_rate(self):
+        lrd = self.opt.lr / self.opt.niter_decay
+        lr = self.old_lr - lrd
+        for param_group in self.optimizer_D.param_groups:
+            param_group['lr'] = lr
+        for param_group in self.optimizer_G.param_groups:
+            param_group['lr'] = lr
+        if self.opt.verbose:
+            print('update learning rate: %f -> %f' % (self.old_lr, lr))
+        self.old_lr = lr
+
+
