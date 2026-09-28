@@ -8,9 +8,10 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import matplotlib.cm as cm
 from matplotlib.lines import Line2D
-from plot_loss import plot_metrics, plot_delta_static
-from plot_pd import plot_pd
-from plot_video import plot_video, plot_delta_video
+from plot_video import VideoPlots
+from plot_loss import FramePlots
+# from plot_loss import plot_metrics, plot_group, plot_delta_static
+# from plot_pd import plot_pd
 from plot_id import plot_id
 
 def parse_int_list(value):
@@ -36,6 +37,8 @@ def build_parser():
     # --- scalars ---
     parser.add_argument("--numAU",     type=int, default=25)
     parser.add_argument("--num_seed",  type=int, default=5)
+    parser.add_argument("--group_name",  type=str, default='old')
+
 
     # --- AU list ---
     parser.add_argument(
@@ -89,33 +92,46 @@ def build_parser():
     )
 
     # --- flags ---
-    parser.add_argument("--delta_static", action="store_true", default=False, help="enable delta plots")
-    parser.add_argument("--delta_video", action="store_true", default=False, help="enable delta plots")
     parser.add_argument('--load_au_weights', action='store_true', default=False)
-    parser.add_argument('--loss', action='store_true', default=False)
+
+    parser.add_argument("--frame", action="store_true", default=False, help="enable frame level plots")
+    parser.add_argument("--video", action="store_true", default=False, help="enable video level plots")
+    
+    parser.add_argument('--group', action='store_true', default=False)
+    parser.add_argument('--delta_group', action='store_true', default=False)
+    parser.add_argument('--delta', action='store_true', default=False)
+    parser.add_argument('--bar', action='store_true', default=False)
+    parser.add_argument('--comparison', action='store_true', default=False)
+
+
     parser.add_argument('--pd', action='store_true', default=False)
     parser.add_argument('--id', action='store_true', default=False)
-    parser.add_argument('--video', action='store_true', default=False)
 
 
     return parser
-
 
 
 if __name__ == "__main__":
     parser = build_parser()
     args = parser.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
-    if args.loss:
-        plot_metrics(args)
-    if args.pd:
-        plot_pd(args)
+    if args.frame:
+        plot = FramePlots(args)
+        if args.pd:
+            plot.plot_pd()
+    else:
+        plot = VideoPlots(args)
+    if args.bar:
+        plot.plot_bar()
+    if args.comparison:
+        plot.plot_comparison()
+    if args.group:
+        plot.plot_group()
+    if args.delta:
+        plot.plot_delta()
+    if args.delta_group:
+        plot.plot_delta_group()
     if args.id:
         plot_id(args)
-    if args.delta_static:
-        plot_delta_static(args)
-    if args.delta_video:
-        plot_delta_video(args)
-    if args.video:
-        plot_video(args)
+
     
