@@ -82,6 +82,78 @@ python main.py \
         --lambda_au_path path/to/au/weights.npy \
         --load_pretrain path/to/model/checkpoint \
         --pd_analysis \
+        --pd_analysis_for_swap \
         --which_epoch 100
 ```
-To analyze PD features of real videos you should run the following command:
+To extract PD features of real videos you should delete the `pd_analysis_for_swap` flag.
+
+To train and test the XGBoost you should run:
+```bash
+python XGBoost.py \
+    --models dictionary/of/desired/models/to/analyze \
+    --out_dir directory/to/save/results \
+    --base_dir directory/of/runs \
+    --train_root root/directory/to/your/train/videos \
+    --test_root root/directory/to/your/test/videos \
+    --numAU 25 \
+    --num_seed 5 \
+    --analyze_models
+```
+Note that `models` should be a map of run folders to a name like: `'{"pcgrad_w1":"pcw1"}'`. 
+Examples of all of these commands are shown in `test.sh` file.
+
+Finally to plot the results you can run the following commands:
+```bash
+python output/plots/plot_charts6.py \
+    --models dictionary/of/desired/models/to/plot \
+    --base_model name/of/base/model \
+    --non_base_models names/of/non/base/models \
+    --out_dir output/directory \
+    --base_dir directory/of/runs \
+    --id_root "./id_imgs" \
+    --pd_results_path path/to/xgboost_results.csv \
+    --pd_loss_path path/to/PD_loss.csv \
+    --au_weights_path path/to/au/weights.npy \
+    --group_name path/to/au/weights.npy \
+    --numAU 25 \
+    --num_seed 5 \
+    --scalar_metrics id au feat rec \
+    --vec_metrics pau agr \
+    --vec2sc_metrics agr pau \
+    --comparison_metrics id feat rec agr \
+    --delta_metrics pau_vec \
+    --load_au_weights \
+    --frame \
+    --group \
+    --bar \
+    --comparison \
+    --pd \
+    --id \
+    --delta \
+    --delta_group
+```
+And for video plots run:
+```bash
+python output/plots/plot_charts6.py \
+    --models dictionary/of/desired/models/to/plot \
+    --base_model name/of/base/model \
+    --non_base_models names/of/non/base/models \
+    --out_dir output/directory \
+    --base_dir directory/of/runs \
+    --au_weights_path path/to/au/weights.npy \
+    --group_name path/to/au/weights.npy \
+    --numAU 25 \
+    --num_seed 5 \
+    --scalar_metrics loss_45 corr_45 agr_45 \
+    --vec_metrics pau_loss corr agr \
+    --vec2sc_metrics pau_loss corr agr \
+    --comparison_metrics loss_45 corr_45 agr_45 corr agr \
+    --delta_metrics pau_loss_vec \
+    --load_au_weights \
+    --video \
+    --group \
+    --bar \
+    --comparison \
+    --delta \
+    --delta_group
+```
