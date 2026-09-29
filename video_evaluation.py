@@ -193,11 +193,12 @@ def Eval_video(opt):
     parseNet.load_state_dict(torch.load(save_pth))
     parseNet.eval()
 
-    root_dir = '../UT_data_test_videos'
+    # root_dir = '../UT_data_test_videos'
+    root_dir = opt.root_video
     id_image_path1 = './id_imgs/m5.png'
     id_image_path2 = './id_imgs/f2.png'
 
-    output_root = f'./output/test_samples/{opt.run_name}'
+    output_root = f'{opt.out_root}/{opt.run_name}'
     os.makedirs(output_root, exist_ok=True)
 
     video_log_path = os.path.join(output_root, "video_log.json")
@@ -255,7 +256,7 @@ def Eval_video(opt):
         log_total['corr'] += np.array(corr_list)
 
 
-    extract_aus_openface(in_dir=output_root, out_dir=output_root)
+    extract_aus_openface(in_dir=output_root, out_dir=output_root, openface_bin=opt.openface_bin)
     
     openface_aus = sorted([
         f for f in os.listdir(root_dir)

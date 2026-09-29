@@ -12,12 +12,13 @@ class TrainOptions(BaseOptions):
         BaseOptions.initialize(self)
         # for displays
         self.parser.add_argument('--dataset', type=str, default="../UT_data_images_cropped", help='path to the face swapping dataset')
+        self.parser.add_argument('--out_root', type=str, default="./output/test_samples", help='path to root of output where all results should be saved')
 
         self.parser.add_argument('--display_freq', type=int, default=10, help='frequency of showing training results on screen')
         self.parser.add_argument('--print_freq', type=int, default=100, help='frequency of showing training results on console')
         self.parser.add_argument("--log_frep", type=int, default=20, help='frequence for printing log information')
-        self.parser.add_argument("--sample_freq", type=int, default=50, help='frequence for sampling')
-        self.parser.add_argument("--test_freq", type=int, default=50, help='frequence for testing on one image')
+        self.parser.add_argument("--sample_freq", type=int, default=50, help='frequence for eval sampling')
+        self.parser.add_argument("--test_freq", type=int, default=50, help='frequence for testing on one image ')
 
         self.parser.add_argument("--model_freq", type=int, default=50, help='frequence for saving the model')
         self.parser.add_argument("--eval_freq", type=int, default=1, help='frequence for evaluating the model')
@@ -28,12 +29,12 @@ class TrainOptions(BaseOptions):
         self.parser.add_argument('--debug', action='store_true', help='only do one epoch and displays at each iteration')
 
         # for training
-        self.parser.add_argument('--expr_name', type=str, default='finetune', help='name of the experiment. It decides where to store samples and models')
+        self.parser.add_argument('--expr_name', type=str, default='finetune', help='name of the experiment. It decides where to store  models')
         self.parser.add_argument('--run_name', type=str, default='finetune', help='name of the MLflow run.')
         self.parser.add_argument('--continue_train', action='store_true', help='continue training: load the latest model')
         self.parser.add_argument('--load_pretrain', type=str, default='./checkpoints/finetune', help='load the pretrained model from the specified location')
         self.parser.add_argument('--which_epoch', type=str, default='latest', help='which epoch to load? set to latest to use latest cached model')
-        self.parser.add_argument('--phase', type=str, default='train', help='train, val, test, etc')
+        self.parser.add_argument('--phase', type=str, default='train', help='train, test')
         self.parser.add_argument('--niter', type=int, default=1000, help='# of iter at starting learning rate')
         self.parser.add_argument('--niter_decay', type=int, default=1000, help='# of iter to linearly decay learning rate to zero')
         self.parser.add_argument('--beta1', type=float, default=0.5, help='momentum term of adam')
@@ -55,10 +56,12 @@ class TrainOptions(BaseOptions):
         self.parser.add_argument('--au_threshold', type=float, default=0.3)
         self.parser.add_argument('--lambda_au_path', type=str, default='./output/pd_plots/au_weights.npy', help='path to au weights')
         self.parser.add_argument('--load_lambda_au', action='store_true', help='if specified, loads au weights from specified path (instead of defining from scratch)')
-        self.parser.add_argument('--beta_xgb', type=float, default=0.5)
+        # self.parser.add_argument('--beta_xgb', type=float, default=0.5)
 
         self.parser.add_argument('--pcgrad', action='store_true', help='if specified, uses pcgrad for optimization')
 
+        self.parser.add_argument('--pd_analysis', action='store_true', help='if specified, extracts AU features from videos')
+        self.parser.add_argument('--pd_analysis_for_swap', action='store_true', help='if specified, extracts AU features from swaped videos')
 
 
         # self.parser.add_argument('--lambda_au_values', type=float, default=0)
@@ -80,6 +83,11 @@ class TrainOptions(BaseOptions):
         self.parser.add_argument('--AU_backbone', default='resnet50', type=str, choices=['resnet18', 'resnet50', 'resnet101',
                     'swin_transformer_tiny', 'swin_transformer_small', 'swin_transformer_base'], help="backbone architecture resnet / swin_transformer")
         self.parser.add_argument("--fixed_id_path", type=str, default='./id_imgs/ronaldo.jpg', help="path to fixed id image")
+        self.parser.add_argument('--openface_bin', type=str, 
+            default="/home/fatemeh/PD-face/OpenFace/build/bin/FeatureExtraction", help='path to save foder of openface')
+        self.parser.add_argument('--root_video', type=str, 
+            default='../UT_data_test_videos', help='path to root foder of test videos for video_evaluation')
+
 
         # for displays
         self.parser.add_argument('--use_tensorboard', type=str2bool, default='False')

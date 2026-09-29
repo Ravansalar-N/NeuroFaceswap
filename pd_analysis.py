@@ -12,7 +12,6 @@ import onnxruntime as ort
 from options.train_options import TrainOptions
 from tqdm import tqdm
 
-
 ort.set_default_logger_severity(3)  # 0=VERBOSE, 1=INFO, 2=WARNING, 3=ERROR, 4=FATAL
 def _totensor(array):
     tensor = torch.from_numpy(array)
@@ -146,8 +145,11 @@ def video_AU_feature(input_root, output_root, model, app, latent_id=None, swap=T
     df.to_csv(out_csv, index=False)
     print(f"Saved {len(df)} rows to {out_csv}")
 
-def extract_AU_features(opt, root_dir='../UT_data/test', id_path = './id_imgs/m5.png'):
+def extract_AU_features(opt):
     # opt = TrainOptions().parse()
+    # root_dir='../UT_data/test'
+    root_dir = opt.root_video
+    id_path = './id_imgs/m5.png'
     model = create_model(opt)
     model.eval()
 
@@ -166,9 +168,11 @@ def extract_AU_features(opt, root_dir='../UT_data/test', id_path = './id_imgs/m5
     img_id_tensor = _totensor(cv2.cvtColor(img_id_crop[0], cv2.COLOR_BGR2RGB)).unsqueeze(0).cuda()
     latent_id = model.ID_latent(img_id_tensor)
 
-    output_root = f'./output/test_samples/{opt.run_name}'
+    output_root = f'{opt.out_root}/{opt.run_name}'
     os.makedirs(output_root, exist_ok=True)
-    video_AU_feature(root_dir, output_root, model, app, latent_id=latent_id, swap=True)
+    video_AU_feature(root_dir, output_root, model, app, latent_id=latent_id, swap=opt.pd_analysis_for_swap)
+
+
     # opt.which_epoch = 100
     # opt.phase = 'test'
 

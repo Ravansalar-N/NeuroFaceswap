@@ -18,22 +18,21 @@ def build_parser():
     parser.add_argument("--models", type=json.loads, help='map to models: folder_name: model_key')
 
     # --- paths ---
-    parser.add_argument("--out_dir",          default="output/xgboost")
-    parser.add_argument("--base_dir",         default="output/test_samples", help='dir to test samples root folder')
-    parser.add_argument("--train_root",          default='../UT_data/train')
-    parser.add_argument("--test_root",          default='../UT_data/test')
+    parser.add_argument("--out_dir",          default="output/xgboost", help='output directory for saving results')
+    parser.add_argument("--base_dir",         default="output/test_samples", help='dir to test samples (runs) root folder')
+    parser.add_argument("--train_root",          default='../UT_data/train', help='dir to train data root folder')
+    parser.add_argument("--test_root",          default='../UT_data/test', help='dir to test data root folder')
 
     # --- scalars ---
     parser.add_argument("--numAU",     type=int, default=25)
     parser.add_argument("--num_seed",  type=int, default=5)
 
-    parser.add_argument('--analyze_models', action='store_true', default=False)
+    parser.add_argument('--analyze_models', action='store_true', default=False, help='flag to determin if you want to analyze models or not')
 
-
-    parser.add_argument('--extract_au_weights', action='store_true', default=False)
-    parser.add_argument("--beta",  type=float, default=0.5)
-    parser.add_argument("--w_min",  type=float, default=3)
-    parser.add_argument("--w_max",  type=float, default=12)
+    parser.add_argument('--extract_au_weights', action='store_true', default=False, help='flag to determin if you want to extract au weights or not')
+    parser.add_argument("--beta",  type=float, default=0.5, help='ratio of SHAP vs. gain: how much importance should be given to SHAP')
+    parser.add_argument("--w_min",  type=float, default=3, help='min value of au weights')
+    parser.add_argument("--w_max",  type=float, default=12, help='max value of au weights')
 
 
     return parser

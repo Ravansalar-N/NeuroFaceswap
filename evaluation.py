@@ -146,11 +146,11 @@ def Eval(opt):
     parseNet.load_state_dict(torch.load(save_pth))
     parseNet.eval()
 
-    root_dir = '../UT_data_images_cropped/test'
+    root_dir = f'{opt.dataset}/test'
     id_image_path1 = './id_imgs/m5.png'
     id_image_path2 = './id_imgs/f2.png'
 
-    output_root = f'./output/test_samples/{opt.run_name}'
+    output_root = f'{opt.out_root}/{opt.run_name}'
     temp_swap = "temp_swaps"
 
     os.makedirs(output_root, exist_ok=True)
@@ -312,7 +312,9 @@ def Eval_ID(opt):
     parseNet.load_state_dict(torch.load(save_pth))
     parseNet.eval()
 
-    root_dir = '../UT_data_images_cropped/test'
+    # root_dir = '../UT_data_images_cropped/test'
+    root_dir = f'{opt.dataset}/test'
+
     id_root = './id_imgs'
     id_list = os.listdir(id_root)
     id_keys = {'m': [], 'f': []}
@@ -334,7 +336,7 @@ def Eval_ID(opt):
 
 
     # print(id_paths)
-    output_root = f'./output/test_samples/{opt.run_name}'
+    output_root = f'{opt.out_root}/{opt.run_name}'
     temp_swap = "temp_swaps"
 
     os.makedirs(output_root, exist_ok=True)
