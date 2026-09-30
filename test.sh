@@ -7,9 +7,10 @@ python XGBoost.py \
     --numAU 25 \
     --num_seed 5 \
     --extract_au_weights \
-    --beta 1 \
+    --beta 0.65 \
     --w_min 3 \
-    --w_max 12
+    --w_max 12 \
+    --w_name w
 
 # train and test different models
 
@@ -227,23 +228,27 @@ python XGBoost.py \
 #         --run_name f1_w0_s$i \
 #         --which_epoch 100
 # done
+
+
 # analyze pd metrics for swap models
+        # "pcgrad_au0_w_s":"pcbw",
+        #         "pcgrad_f1_w1_s":"pcfw1",
+        # "pcgrad_f1_w0_s":"pcfw0",
+        # "pcgrad_au0_s":"pcb",
+        # "pcgrad_f1_s":"pcf",
+        #         "f1_w1_s":"fw1",
+        # "f1_w0_s":"fw0",
+        # "au0_s":"b",
+        # "aumix4d_f1_s":"f"
+        # "f1_w_s":"fw",
+        # "au0_w_s": "bw",
 python XGBoost.py \
     --models '{
-        "pcgrad_au0_w_s":"pcbw",
-        "pcgrad_f1_w_s":"pcfw",
-        "pcgrad_f1_w1_s":"pcfw1",
         "pcgrad_f1_w0_s":"pcfw0",
-        "pcgrad_au0_s":"pcb",
-        "pcgrad_f1_s":"pcf",
-        "au0_w_s":"bw",
-        "f1_w_s":"fw",
-        "f1_w1_s":"fw1",
-        "f1_w0_s":"fw0",
-        "au0_s":"b",
-        "aumix4d_f1_s":"f"
+        "pcgrad_f1_w_s":"pcfw",
+        "pcgrad_f1_w1_s":"pcfw1"
         }' \
-    --out_dir output/xgboost \
+    --out_dir output/xgboost/w_exp \
     --base_dir output/test_samples \
     --train_root ../UT_data/train \
     --test_root ../UT_data/test \
@@ -251,45 +256,63 @@ python XGBoost.py \
     --num_seed 5 \
     --analyze_models
 
+#"f1_w1_s": "fw1", "f1_w0_s": "fw0", "aumix4d_f1_s": "f"
+#fw1 fw0 f
 # plot different charts (images)
+#au feat rec agr
 python output/plots/plot_charts6.py \
-    --models '{"au0_w_s": "bw", "f1_w_s": "fw", "f1_w1_s": "fw1", "f1_w0_s": "fw0", "aumix4d_f1_s": "f"}' \
-    --base_model bw \
-    --non_base_models fw fw1 fw0 f \
-    --out_dir 'output/modular_plots' \
+    --models '{"pcgrad_f1_w0_s":"pcfw0",
+        "pcgrad_f1_w_s":"pcfw",
+        "pcgrad_f1_w1_s":"pcfw1"}' \
+    --base_model pcb\
+    --non_base_models pcf pcfw \
+    --out_dir 'output/w_exp' \
     --base_dir "output/test_samples" \
     --id_root "./id_imgs" \
-    --pd_results_path "output/xgboost_results_pcgrad.csv" \
-    --pd_loss_path "output/PD_loss_pcgrad.csv" \
-    --au_weights_path "output/pd_plots/au_weights1_s5.npy" \
+    --pd_results_path "output/xgboost/w_exp/xgboost_results.csv" \
+    --pd_loss_path "output/xgboost/w_exp/PD_loss.csv" \
+    --au_weights_paths output/xgboost/au_weights_w0.npy output/xgboost/au_weights_w.npy output/xgboost/au_weights_w1.npy \
+    --group_names w0 w w1 \
     --numAU 25 \
     --num_seed 5 \
-    --scalar_metrics id au feat rec \
-    --vec_metrics pau agr \
-    --vec2sc_metrics agr pau \
+    --scalar_metrics id \
+    --vec_metrics pau \
+    --vec2sc_metrics pau \
     --comparison_metrics id feat rec agr \
     --delta_metrics pau_vec \
     --load_au_weights \
-    --loss \
-    --pd \
-    --id \
-    --delta_static
+    --frame \
+    --group \
+    --bar \
+    --pd
+    
+    # --delta_group
 
 #plot video charts
+# loss_45 pau_loss 
 python output/plots/plot_charts6.py \
-    --models '{"au0_w_s": "bw", "f1_w_s": "fw", "f1_w1_s": "fw1", "f1_w0_s": "fw0", "aumix4d_f1_s": "f"}' \
-    --base_model bw \
-    --non_base_models fw fw1 fw0 f \
-    --out_dir 'output/modular_plots' \
+    --models '{"pcgrad_f1_w0_s":"pcfw0",
+        "pcgrad_f1_w_s":"pcfw",
+        "pcgrad_f1_w1_s":"pcfw1"}' \
+    --base_model pcb\
+    --non_base_models pcf pcfw \
+    --out_dir 'output/w_exp' \
     --base_dir "output/test_samples" \
-    --au_weights_path "output/pd_plots/au_weights1_s5.npy" \
+    --id_root "./id_imgs" \
+    --pd_results_path "output/xgboost/w_exp/xgboost_results.csv" \
+    --pd_loss_path "output/xgboost/w_exp/PD_loss.csv" \
+    --au_weights_paths output/xgboost/au_weights_w0.npy output/xgboost/au_weights_w.npy output/xgboost/au_weights_w1.npy \
+    --group_names w0 w w1 \
     --numAU 25 \
     --num_seed 5 \
-    --scalar_metrics loss_45 corr_45 agr_45 \
+    --scalar_metrics corr_45 agr_45 \
     --vec_metrics pau_loss corr agr \
     --vec2sc_metrics pau_loss corr agr \
     --comparison_metrics loss_45 corr_45 agr_45 corr agr \
     --delta_metrics pau_loss_vec \
     --load_au_weights \
     --video \
-    --delta_video
+    --group \
+    --bar
+    # --delta_group
+

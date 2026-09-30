@@ -138,8 +138,8 @@ docs/ppt/
 *.avi
 *.pdf
 *.pptx
-# *.jpg
-# *.png
+*.jpg
+*.png
 *.mp4
 *.csv
 *.npy
@@ -155,3 +155,4 @@ test_samples/
 
 
 
+test.ipynb

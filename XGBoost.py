@@ -33,6 +33,8 @@ def build_parser():
     parser.add_argument("--beta",  type=float, default=0.5, help='ratio of SHAP vs. gain: how much importance should be given to SHAP')
     parser.add_argument("--w_min",  type=float, default=3, help='min value of au weights')
     parser.add_argument("--w_max",  type=float, default=12, help='max value of au weights')
+    
+    parser.add_argument("--w_name",  type=str, default='', help='name to assign to au weights files')
 
 
     return parser
@@ -200,11 +202,11 @@ def extract_au_weights(model, X_tr, X_te, args):
 
     # 5. ذخیره بردار در فایل متنی (یک خط اعداد با فاصله)
     weight_str = " ".join(map(str, au_weights_int))
-    with open(f"{args.out_dir}/au_weights.txt", "w") as f:
+    with open(f"{args.out_dir}/au_weights_{args.w_name}.txt", "w") as f:
         f.write(weight_str + "\n")
 
     # ذخیره نسخه کامل‌تر به همراه نام هر AU
-    with open(f"{args.out_dir}/au_weights_detailed.txt", "w") as f:
+    with open(f"{args.out_dir}/au_weights_detailed_{args.w_name}.txt", "w") as f:
         for i, name in enumerate(AU_NAMES):
             f.write(
                 f"{name:30s} -> Float: {au_weights_float[i]:.4f} | Final_Int: {au_weights_int[i]}\n"
@@ -212,7 +214,7 @@ def extract_au_weights(model, X_tr, X_te, args):
         f.write("\nVector String:\n" + weight_str + "\n")
 
     # ذخیره آرایه numpy برای لود مستقیم با np.load
-    np.save(f'{args.out_dir}/au_weights.npy', au_weights_int)
+    np.save(f'{args.out_dir}/au_weights_{args.w_name}.npy', au_weights_int)
 
     print("weight vector saved:")
     print("Vector:", weight_str)

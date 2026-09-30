@@ -32,12 +32,12 @@ def build_parser():
     parser.add_argument("--id_root",          default="./id_imgs")
     parser.add_argument("--pd_results_path",  default="output/xgboost_results_pcgrad.csv")
     parser.add_argument("--pd_loss_path",     default="output/PD_loss_pcgrad.csv")
-    parser.add_argument("--au_weights_path",    default="output/pd_plots/au_weights1_s5.npy")
+    parser.add_argument("--au_weights_paths",  nargs='+',  type=str, default=[], help='list of au_weights paths' )
 
     # --- scalars ---
     parser.add_argument("--numAU",     type=int, default=25)
     parser.add_argument("--num_seed",  type=int, default=5)
-    parser.add_argument("--group_name",  type=str, default='old')
+    parser.add_argument("--group_names", nargs='+', type=str, default=[], help='list of groups names')
 
 
     # --- AU list ---

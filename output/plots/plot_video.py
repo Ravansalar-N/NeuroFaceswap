@@ -25,16 +25,18 @@ class VideoPlots:
         self.vec_metrics = [k for k in self.data.keys() if 'vec' in k]
         self.scalar_metrics = [k for k in self.data.keys() if 'vec' not in k]
         self.data_m, self.data_sd = self.process_statistics(self.data, self.models.values(), self.scalar_metrics, self.vec_metrics)
-
-        self.delta = self.create_delta_data(self.data_m, args.base_model, args.non_base_models, args.delta_metrics)
+        if args.delta or args.delta_group:
+            self.delta = self.create_delta_data(self.data_m, args.base_model, args.non_base_models, args.delta_metrics)
 
         if self.args.load_au_weights:
-            w = np.load(self.args.au_weights_path)
-
-            self.groups = {'PD_related':   [idx for idx, val in enumerate(w) if 9 <= val <= 12],
-                        'Swap_related': [idx for idx, val in enumerate(w) if 6 <= val <= 8],
-                        'Non_critical': [idx for idx, val in enumerate(w) if 3 <= val <= 5]
-                        }
+            self.groups = {}
+            for i, p in enumerate(self.args.au_weights_paths):
+                w = np.load(p)
+                n = self.args.group_names[i]
+                self.groups[n] = {'PD_related':   [idx for idx, val in enumerate(w) if 9 <= val <= 12],
+                            'Swap_related': [idx for idx, val in enumerate(w) if 6 <= val <= 8],
+                            'Non_critical': [idx for idx, val in enumerate(w) if 3 <= val <= 5]
+                            }
         else:
             self.groups = self.args.groups
 
@@ -181,36 +183,36 @@ class VideoPlots:
 
     def plot_group(self):
         num_charts = 0
-    
-        data_group = self.create_groups(self.data_m, self.groups, self.models.values(), self.vec_metrics)
+        for n, group in self.groups.items():
+            data_group = self.create_groups(self.data_m, group, self.models.values(), self.vec_metrics)
 
+            for m in self.vec_metrics:
+            
+                df = pd.DataFrame(data_group[m], index=group.keys())
+                if 'loss' in m:
+                    title = f'{m} group; lower is better'
+                else:
+                    title = f'{m} group; higher is better'
 
-        for m in self.vec_metrics:
-        
-            df = pd.DataFrame(data_group[m], index=self.groups.keys())
-            if 'loss' in m:
-                title = f'{m} group; lower is better'
-            else:
-                title = f'{m} group; higher is better'
-
-            plot_bar(df, y_label=f'{m} group', title=title, save_path=f"{self.args.out_dir}/{m}_group_{self.args.group_name}_video.png")
-            num_charts += 1
-        
+                plot_bar(df, y_label=f'{m} group', title=title, save_path=f"{self.args.out_dir}/{m}_group_{n}_video.png")
+                num_charts += 1
+            
         print(f'{num_charts} video group charts saved')
 
     def plot_delta_group(self):
         num_charts = 0
-        delta_group = self.create_groups(self.delta, self.groups, self.args.non_base_models, self.args.delta_metrics)
+        for n, group in self.groups.items():
+            delta_group = self.create_groups(self.delta, group, self.args.non_base_models, self.args.delta_metrics)
 
-        for m in self.args.delta_metrics:
-            df = pd.DataFrame(delta_group[m], index=self.groups.keys())
-            if 'loss' in m:
-                title = f'delta_{m} group; lower is better'
-            else:
-                title = f'delta_{m} group; higher is better'
+            for m in self.args.delta_metrics:
+                df = pd.DataFrame(delta_group[m], index=group.keys())
+                if 'loss' in m:
+                    title = f'delta_{m} group; lower is better'
+                else:
+                    title = f'delta_{m} group; higher is better'
 
-            plot_bar(df, y_label=f'delta_{m}_group', title=title, save_path=f"{self.args.out_dir}/{m}_delta_group_{self.args.group_name}_video.png")
-            num_charts += 1
+                plot_bar(df, y_label=f'delta_{m}_group', title=title, save_path=f"{self.args.out_dir}/{m}_delta_group_{n}_video.png")
+                num_charts += 1
 
         print(f'{num_charts} video delta group charts saved')
 

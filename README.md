@@ -21,7 +21,8 @@ python XGBoost.py \
     --out_dir your/output/directory \
     --train_root root/directory/to/your/train/videos \
     --test_root root/directory/to/your/test/videos \
-    --extract_au_weights 
+    --extract_au_weights \
+    --w_name name/to/assign/to/au/weights
 ```
 Note that train and test videos are stored in the form: `root/train/subjects/videos` and `root/test/subjects/videos`. 
 Other arguments are in default mode.
@@ -113,8 +114,8 @@ python output/plots/plot_charts6.py \
     --id_root "./id_imgs" \
     --pd_results_path path/to/xgboost_results.csv \
     --pd_loss_path path/to/PD_loss.csv \
-    --au_weights_path path/to/au/weights.npy \
-    --group_name path/to/au/weights.npy \
+    --au_weights_paths list/of/paths/of/au/weights \
+    --group_names list/of/names/of/au/weights \
     --numAU 25 \
     --num_seed 5 \
     --scalar_metrics id au feat rec \
@@ -140,8 +141,8 @@ python output/plots/plot_charts6.py \
     --non_base_models names/of/non/base/models \
     --out_dir output/directory \
     --base_dir directory/of/runs \
-    --au_weights_path path/to/au/weights.npy \
-    --group_name path/to/au/weights.npy \
+    --au_weights_paths list/of/paths/of/au/weights \
+    --group_names list/of/names/of/au/weights \
     --numAU 25 \
     --num_seed 5 \
     --scalar_metrics loss_45 corr_45 agr_45 \

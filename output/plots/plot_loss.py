@@ -26,16 +26,18 @@ class FramePlots:
         self.vec_metrics = [k for k in self.data.keys() if 'vec' in k]
         self.scalar_metrics = [k for k in self.data.keys() if 'vec' not in k]
         self.data_m, self.data_sd = self.process_statistics(self.data, self.models.values(), self.scalar_metrics, self.vec_metrics)
-
-        self.delta = self.create_delta_data(self.data_m, args.base_model, args.non_base_models, args.delta_metrics)
+        if args.delta or args.delta_group:
+            self.delta = self.create_delta_data(self.data_m, args.base_model, args.non_base_models, args.delta_metrics)
 
         if self.args.load_au_weights:
-            w = np.load(self.args.au_weights_path)
-
-            self.groups = {'PD_related':   [idx for idx, val in enumerate(w) if 9 <= val <= 12],
-                        'Swap_related': [idx for idx, val in enumerate(w) if 6 <= val <= 8],
-                        'Non_critical': [idx for idx, val in enumerate(w) if 3 <= val <= 5]
-                        }
+            self.groups = {}
+            for i, p in enumerate(self.args.au_weights_paths):
+                w = np.load(p)
+                n = self.args.group_names[i]
+                self.groups[n] = {'PD_related':   [idx for idx, val in enumerate(w) if 9 <= val <= 12],
+                            'Swap_related': [idx for idx, val in enumerate(w) if 6 <= val <= 8],
+                            'Non_critical': [idx for idx, val in enumerate(w) if 3 <= val <= 5]
+                            }
         else:
             self.groups = self.args.groups
 
@@ -151,10 +153,11 @@ class FramePlots:
 
 
         #agr_vec ----------------------------------------------------------------------------
-        df = pd.DataFrame(self.data_m['agr_vec'], index=self.args.aus)
-        plot_bar(df, y_label=f'agreement_vector', title=f'agreement vector; higher is better', 
-                x_label='AU number', save_path=f"{self.args.out_dir}/agreement_vector.png")
-        num_charts += 1
+        if 'agr' in self.args.vec_metrics:
+            df = pd.DataFrame(self.data_m['agr_vec'], index=self.args.aus)
+            plot_bar(df, y_label=f'agreement_vector', title=f'agreement vector; higher is better', 
+                    x_label='AU number', save_path=f"{self.args.out_dir}/agreement_vector.png")
+            num_charts += 1
         print(f'{num_charts} bar charts saved')
     
     def plot_comparison(self):
@@ -178,32 +181,34 @@ class FramePlots:
     def plot_group(self):
         num_charts = 0
         
-        data_group = self.create_groups(self.data_m, self.groups, self.models.values(), self.vec_metrics)
+        for n, group in self.groups.items():
+            data_group = self.create_groups(self.data_m, group, self.models.values(), self.vec_metrics)
 
-        for m in self.vec_metrics:
-            # old weights
-            df = pd.DataFrame(data_group[m], index=self.groups.keys())
-            if 'agr' in m:
-                title = f'{m} group; higher is better'
-            else:
-                title = f'{m} group loss; lower is better'
+            for m in self.vec_metrics:
+                # old weights
+                df = pd.DataFrame(data_group[m], index=group.keys())
+                if 'agr' in m:
+                    title = f'{m} group; higher is better'
+                else:
+                    title = f'{m} group loss; lower is better'
 
-            plot_bar(df, y_label=f'{m} group', title=title, save_path=f"{self.args.out_dir}/{m}_group_{self.args.group_name}.png")
-            num_charts += 1
+                plot_bar(df, y_label=f'{m} group', title=title, save_path=f"{self.args.out_dir}/{m}_group_{n}.png")
+                num_charts += 1
         print(f'{num_charts} group charts saved')
     
     def plot_delta_group(self):
         num_charts = 0
-        delta_group = self.create_groups(self.delta, self.groups, self.args.non_base_models, self.args.delta_metrics)
-        for m in self.args.delta_metrics:
-            df = pd.DataFrame(delta_group[m], index=self.groups.keys())
-            if 'agr' in m:
-                title = f'delta_{m} group; higher is better'
-            else:
-                title = f'delta_{m} group loss; lower is better'
+        for n, group in self.groups.items():
+            delta_group = self.create_groups(self.delta, group, self.args.non_base_models, self.args.delta_metrics)
+            for m in self.args.delta_metrics:
+                df = pd.DataFrame(delta_group[m], index=group.keys())
+                if 'agr' in m:
+                    title = f'delta_{m} group; higher is better'
+                else:
+                    title = f'delta_{m} group loss; lower is better'
 
-            plot_bar(df, y_label=f'delta_{m}_group', title=title, save_path=f"{self.args.out_dir}/{m}_delta_group_{self.args.group_name}.png")
-            num_charts += 1
+                plot_bar(df, y_label=f'delta_{m}_group', title=title, save_path=f"{self.args.out_dir}/{m}_delta_group_{n}.png")
+                num_charts += 1
 
         print(f'{num_charts} delta group charts saved')
 
@@ -279,7 +284,7 @@ class FramePlots:
             Line2D([0], [0], marker='o', linestyle='None',
                 markerfacecolor=colors[i], markeredgecolor=colors[i],
                 color='none', markersize=8, label=name)
-            for i, name in enumerate(self.models)
+            for i, name in enumerate(self.models.values())
         ]
 
         for title_name, col_m, col_sd, src_df, x_label, file_suffix in pd_comparisons:
