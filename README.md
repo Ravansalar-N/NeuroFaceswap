@@ -157,3 +157,8 @@ python output/plots/plot_charts6.py \
     --delta \
     --delta_group
 ```
+To see the training progress by `mlflow` run:
+```bash
+mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
+
+```
