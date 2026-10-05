@@ -126,7 +126,7 @@ class fsModel(BaseModel):
 
         self.netAU = MEFARG(num_main_classes=27, num_sub_classes=14, backbone=opt.AU_backbone, neighbor_num=4, metric='dots')
         self.netAU = self.load_state_dict(self.netAU, 
-            '/home/fatemeh/PD-face/PD_Face_Avatar/SimSwap/OpenGraphAU_ckp/OpenGprahAU-ResNet50_second_stage.pth') 
+            './OpenGraphAU_ckp/OpenGprahAU-ResNet50_second_stage.pth') 
         self.netAU = self.netAU.to(device)
         self.netAU.eval()
 
