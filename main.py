@@ -22,6 +22,7 @@ if __name__ == '__main__':
         if opt.pd_analysis:
             extract_AU_features(opt)
         else:
+            extract_AU_features(opt)
             Eval(opt)
             Eval_ID(opt)
             Eval_video(opt)

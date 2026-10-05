@@ -19,6 +19,7 @@ from torchvision import transforms
 from options.train_options import TrainOptions
 from tqdm import tqdm
 import subprocess
+import random
 
 ort.set_default_logger_severity(3)  # 0=VERBOSE, 1=INFO, 2=WARNING, 3=ERROR, 4=FATAL
 def _totensor(array):
@@ -196,7 +197,7 @@ def Eval_video(opt):
     # root_dir = '../UT_data_test_videos'
     root_dir = opt.root_video
     id_image_path1 = './id_imgs/m5.png'
-    id_image_path2 = './id_imgs/f2.png'
+    # id_image_path2 = './id_imgs/f2.png'
 
     output_root = f'{opt.out_root}/{opt.run_name}'
     os.makedirs(output_root, exist_ok=True)
@@ -222,18 +223,26 @@ def Eval_video(opt):
         id_latents[k] = latent_id
 
     
-    males = ['HC-S05-E03', 'PD-S02-E11', 'PD-S54-E10', 'PD-S58-E07', 'HC-S03-E01']
-
-    video_list = [f for f in os.listdir(root_dir) if f.lower().endswith((".mp4"))]
+    # males = ['HC-S05-E03', 'PD-S02-E11', 'PD-S54-E10', 'PD-S58-E07', 'HC-S03-E01']
+    subject_list = [f for f in os.listdir(root_dir) if not f.lower().endswith((".csv"))]
+    # video_list = [f for f in os.listdir(root_dir) if f.lower().endswith((".mp4"))]
     log_total = {'agr': 0, 'pau_loss': 0, 'corr': 0, 'agr_45': 0, 'loss_45': 0, 'corr_45': 0}
     video_log = {}
-    for video in video_list:
+    
+    for sbj in subject_list:
+        subject_path = os.path.join(root_dir, sbj)
+        videos = os.listdir(subject_path)
+        video = random.sample(videos, 1)
+        video_path = os.path.join(subject_path, video)
+    
+        # for video in video_list:
         video_name = os.path.splitext(video)[0]
-        video_path = os.path.join(root_dir, video)
-        if video_name in males:
-            id_latent = id_latents['id_m']
-        else:
-            id_latent = id_latents['id_f']
+        id_latent = id_latents['id_m']
+        # video_path = os.path.join(root_dir, video)
+        # if video_name in males:
+        #     id_latent = id_latents['id_m']
+        # else:
+        #     id_latent = id_latents['id_f']
         save_path = os.path.join(output_root, f"{video_name}.mp4")
         metrics = video_swap(video_path, id_latent, model, app, parseNet, save_path)
         loss = np.mean(np.array(metrics['pau_loss']), axis=0)
@@ -295,7 +304,8 @@ def Eval_video(opt):
         log_total['loss_45'] += loss
         log_total['corr_45'] += corr
 
-    n = len(video_list)
+    # n = len(video_list)
+    n = len(subject_list)
     
     video_log['total'] = {
         'agr': (log_total['agr']/n).tolist(),

@@ -135,7 +135,7 @@ class fsModel(BaseModel):
         if opt.load_lambda_au:
             loaded = np.load(opt.lambda_au_path)
             self.lambda_au = torch.tensor(loaded, dtype=torch.float32, device=device)
-        else:
+        elif len(self.opt.lambda_au_values):
             for idx, val in zip(self.opt.lambda_au_indices, self.opt.lambda_au_values):
                 self.lambda_au[idx] = val
             self.lambda_au = torch.tensor(self.lambda_au, dtype=torch.float32, device=device)

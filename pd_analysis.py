@@ -119,6 +119,7 @@ def video_AU_feature(input_root, output_root, model, app, latent_id=None, swap=T
 
     rows = []
     subjects = [f for f in os.listdir(input_root) if not f.lower().endswith((".csv"))]
+    # print(subjects)
     for sbj in tqdm(subjects):
         sbj_path = os.path.join(input_root, sbj)
         video_list = [f for f in os.listdir(sbj_path) if f.lower().endswith((".mp4"))]
@@ -198,7 +199,11 @@ def extract_AU_features(opt):
     #     os.makedirs(output_root, exist_ok=True)
     #     video_AU_feature(root_dir, output_root, model, app, latent_id=latent_id, swap=True)
 
+if __name__ == '__main__':
+    opt         = TrainOptions().parse()
+    os.makedirs(opt.out_root, exist_ok=True)
 
+    extract_AU_features(opt)
 '''for s in [4, 5]:
     for f in [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8, 2, 3, 4]:
         opt.run_name = f'auMix4d_f{f}_s{s}-feat2-id10-rec15-G1'
