@@ -10,6 +10,7 @@ import matplotlib.cm as cm
 from matplotlib.lines import Line2D
 from plot_video import VideoPlots
 from plot_loss import FramePlots
+from plot_subjects import FrameSubjectPlots
 # from plot_loss import plot_metrics, plot_group, plot_delta_static
 # from plot_pd import plot_pd
 from plot_id import plot_id
@@ -116,6 +117,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
     if args.frame:
+        # plot = FrameSubjectPlots(args)
         plot = FramePlots(args)
         if args.pd:
             plot.plot_pd()
