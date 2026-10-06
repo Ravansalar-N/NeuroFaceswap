@@ -29,7 +29,9 @@ Other arguments are in default mode.
 
 Next step is to finetune the SimSwap model.
 You should first convert your videos to images in folders. 
-Each folder contains images of one subject. 
+Each folder contains images of all videos of one subject. Do it by running `change_videos_to_images.py`. 
+Change the `SRC_DIR`, `TRAIN_DIR`, `TEST_DIR` and `N_TRAIN_PER_CLASS`. 
+
 Then run the `preprocess_dataset.py` to crop the images (change the `SOURCE_ROOT` and `DEST_ROOT` according to your data).
 Note that train and test data are now stored in the form: `root/train/subjects/images` and `root/test/subjects/images`. 
 
