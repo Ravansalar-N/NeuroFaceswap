@@ -1,5 +1,6 @@
 This is the repository for deidentification by SimSwap preserving PD signs.
 
+## Requirements
 It needs python 3.10 and torch 2.10.
 Other requirements are mentioned in environment.yml.
 
@@ -15,6 +16,9 @@ Copy `79999_iter.pth` into `./parsing_model/checkpoint`.
 
 Copy `people/` to `./checkpoints`.
 
+## Prepare data
+Group video files by unique subjects, then split the subjects into `train` and `test` sets. To do this you can run `change_videos_to_images.py` by changing `SRC_DIR`, `TRAIN_DIR` and `TEST_DIR` to your desired directories. It identifies subjects by the first part of the video names. Now train and test videos are stored in the form: `root/train/<subject_id>/<video_file>` and `root/test/<subject_id>/<video_file>`. 
+
 If you want to extract the AU weights by XGBoost, you should run the following command on train and test videos:
 ```bash
 python XGBoost.py \
@@ -24,7 +28,6 @@ python XGBoost.py \
     --extract_au_weights \
     --w_name name/to/assign/to/au/weights
 ```
-Note that train and test videos are stored in the form: `root/train/subjects/videos` and `root/test/subjects/videos`. 
 Other arguments are in default mode.
 
 Next step is to finetune the SimSwap model.
