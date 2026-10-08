@@ -139,6 +139,9 @@ class fsModel(BaseModel):
             for idx, val in zip(self.opt.lambda_au_indices, self.opt.lambda_au_values):
                 self.lambda_au[idx] = val
             self.lambda_au = torch.tensor(self.lambda_au, dtype=torch.float32, device=device)
+        else:
+            self.lambda_au = torch.tensor(self.lambda_au, dtype=torch.float32, device=device)
+        
         self.au_threshold = self.opt.au_threshold
         #
         self.spNorm =SpecificNorm()

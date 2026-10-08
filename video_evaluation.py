@@ -20,6 +20,7 @@ from options.train_options import TrainOptions
 from tqdm import tqdm
 import subprocess
 import random
+import shutil
 
 ort.set_default_logger_severity(3)  # 0=VERBOSE, 1=INFO, 2=WARNING, 3=ERROR, 4=FATAL
 def _totensor(array):
@@ -55,6 +56,7 @@ def video_swap(video_path, id_vetor, swap_model, detect_model, parsing_net, save
     # video_HEIGHT = int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
     
     fps = video.get(cv2.CAP_PROP_FPS)
+    print(f'fps = {fps}')
     if  os.path.exists(temp_results_dir):
             shutil.rmtree(temp_results_dir)
 
@@ -196,8 +198,11 @@ def Eval_video(opt):
 
     # root_dir = '../UT_data_test_videos'
     root_dir = opt.root_video
+    sample_dir = './video_samples'
+    os.makedirs(sample_dir, exist_ok=True)
+    
     id_image_path1 = './id_imgs/m5.png'
-    # id_image_path2 = './id_imgs/f2.png'
+    id_image_path2 = './id_imgs/f2.png'
 
     output_root = f'{opt.out_root}/{opt.run_name}'
     os.makedirs(output_root, exist_ok=True)
@@ -222,23 +227,30 @@ def Eval_video(opt):
         latent_id = model.ID_latent(img_id_tensor)
         id_latents[k] = latent_id
 
-    
+    if not os.listdir(sample_dir):
+        subject_list = [f for f in os.listdir(root_dir) if not f.lower().endswith((".csv"))]
+        for sbj in subject_list:
+            subject_path = os.path.join(root_dir, sbj)
+
+            videos = [f for f in os.listdir(subject_path) if f.lower().endswith((".mp4"))]
+            video = random.choice(videos)
+            
+            video_path = os.path.join(subject_path, video)
+            video_name = os.path.splitext(video)[0]
+            csv_path = os.path.join(subject_path, f'{video_name}.csv')
+            shutil.copy2(video_path, sample_dir)
+            shutil.copy2(csv_path, sample_dir)
     # males = ['HC-S05-E03', 'PD-S02-E11', 'PD-S54-E10', 'PD-S58-E07', 'HC-S03-E01']
-    subject_list = [f for f in os.listdir(root_dir) if not f.lower().endswith((".csv"))]
-    # video_list = [f for f in os.listdir(root_dir) if f.lower().endswith((".mp4"))]
+    
+    video_list = [f for f in os.listdir(sample_dir) if f.lower().endswith((".mp4"))]
     log_total = {'agr': 0, 'pau_loss': 0, 'corr': 0, 'agr_45': 0, 'loss_45': 0, 'corr_45': 0}
     video_log = {}
     
-    for sbj in subject_list:
-        subject_path = os.path.join(root_dir, sbj)
-        videos = os.listdir(subject_path)
-        video = random.sample(videos, 1)
-        video_path = os.path.join(subject_path, video)
     
-        # for video in video_list:
+    for video in video_list:
         video_name = os.path.splitext(video)[0]
         id_latent = id_latents['id_m']
-        # video_path = os.path.join(root_dir, video)
+        video_path = os.path.join(sample_dir, video)
         # if video_name in males:
         #     id_latent = id_latents['id_m']
         # else:
@@ -268,15 +280,15 @@ def Eval_video(opt):
     extract_aus_openface(in_dir=output_root, out_dir=output_root, openface_bin=opt.openface_bin)
     
     openface_aus = sorted([
-        f for f in os.listdir(root_dir)
-        if f.endswith(".csv") and os.path.exists(os.path.join(output_root, f))
+        f for f in os.listdir(sample_dir)
+        if f.endswith(".csv") and os.path.exists(os.path.join(output_root, f) and not f.startswith('test_features'))
         ])
     
 
     for vid in openface_aus:
         video_name = os.path.splitext(vid)[0]
 
-        df_orig = pd.read_csv(os.path.join(root_dir, vid))
+        df_orig = pd.read_csv(os.path.join(sample_dir, vid))
         df_swap = pd.read_csv(os.path.join(output_root, vid))
 
         min_len = min(len(df_orig), len(df_swap))
@@ -305,7 +317,7 @@ def Eval_video(opt):
         log_total['corr_45'] += corr
 
     # n = len(video_list)
-    n = len(subject_list)
+    n = len(video_list)
     
     video_log['total'] = {
         'agr': (log_total['agr']/n).tolist(),
@@ -320,3 +332,13 @@ def Eval_video(opt):
         json.dump(video_log, f, indent=4)
 
     print(f"Results successfully logged to {video_log_path}")
+
+
+if __name__ == '__main__':
+    root_dir = '../UT_data/test'
+    openface_bin = "/home/fatemeh/PD-face/OpenFace/build/bin/FeatureExtraction"
+    subject_list = [f for f in os.listdir(root_dir) if not f.lower().endswith((".csv"))]
+    
+    for sbj in tqdm(subject_list):
+        subject_path = os.path.join(root_dir, sbj)
+        extract_aus_openface(in_dir=subject_path, out_dir=subject_path)
