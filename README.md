@@ -4,7 +4,7 @@ This is the repository for deidentification by SimSwap preserving PD signs.
 It needs python 3.10 and torch 2.10.
 Other requirements are mentioned in environment.yml.
 
-You should download the required checkpoints fron [here](https://drive.google.com/drive/folders/19OpSU9QNPCjZbzp1dJTaQEkdm4ubk9ye?usp=drive_link).
+You should download the required checkpoints from [here](https://drive.google.com/drive/folders/19OpSU9QNPCjZbzp1dJTaQEkdm4ubk9ye?usp=drive_link).
 
 Copy `arcface_checkpoint.tar` into `./arcface_model`.
 
@@ -17,37 +17,49 @@ Copy `79999_iter.pth` into `./parsing_model/checkpoint`.
 Copy `people/` to `./checkpoints`.
 
 ## Prepare data
-Group video files by unique subjects, then split the subjects into `train` and `test` sets. To do this you can run `change_videos_to_images.py` by changing `SRC_DIR`, `TRAIN_DIR` and `TEST_DIR` to your desired directories. It identifies subjects by the first part of the video names. Now train and test videos are stored in the form: `root/train/<subject_id>/<video_file>` and `root/test/<subject_id>/<video_file>`. 
+Group video files by unique subjects, then split the subjects into train and test sets. To do this, run `change_videos_to_images.py` after updating `SRC_DIR`, `TRAIN_DIR`, and `TEST_DIR` to your desired paths and `N_TRAIN_PER_CLASS` to your desired number of train subjects per class. The script identifies subjects based on the prefix of the video filenames. As a result, train and test videos are organized as `root/train/<subject_id>/<video_files>` and `root/test/<subject_id>/<video_files>`. 
 
-If you want to extract the AU weights by XGBoost, you should run the following command on train and test videos:
+Next, run `preprocess_dataset.py` to crop the images after setting `SOURCE_ROOT` and `DEST_ROOT` according to your video data root path. Note that the cropped train and test images will now be stored in `root/train/<subject_id>/<images>` and `root/test/<subject_id>/<images>`. 
+
+## Finetune
+Next, finetune the SimSwap model. 
+
+### 1. Extract AU Features
+First, extract AU features for both the train and test splits of videos by running:
+```bash
+python main.py \
+        --phase test \
+        --run_name '' \
+        --out_root  path/to/(train/test)/videos/root \
+        --root_video  path/to/(train/test)/videos/root \
+        --pd_analysis
+```
+This will save the extracted AU features as `test_features.csv` directly inside each respective video root directory.
+
+### 2. Extract AU Weights
+Then, train the XGBoost model to compute and extract the AU weights using:
 ```bash
 python XGBoost.py \
-    --out_dir your/output/directory \
-    --train_root root/directory/to/your/train/videos \
-    --test_root root/directory/to/your/test/videos \
+    --out_dir output/xgboost \
+    --train_root path/to/train/test_features.csv \
+    --test_root path/to/test/test_features.csv \
     --extract_au_weights \
-    --w_name name/to/assign/to/au/weights
+    --w_name <weights_tag> \
+    --beta <shap_weight> \
+    --w_min 3 \
+    --w_max 12
 ```
-Other arguments are in default mode.
+Once completed, the computed AU weights will be saved to `output/xgboost/au_weights_<w_name>.npy`.
 
-Next step is to finetune the SimSwap model.
-You should first convert your videos to images in folders. 
-Each folder contains images of all videos of one subject. Do it by running `change_videos_to_images.py`. 
-Change the `SRC_DIR`, `TRAIN_DIR`, `TEST_DIR` and `N_TRAIN_PER_CLASS`. 
-
-Then run the `preprocess_dataset.py` to crop the images (change the `SOURCE_ROOT` and `DEST_ROOT` according to your data).
-Note that train and test data are now stored in the form: `root/train/subjects/images` and `root/test/subjects/images`. 
-
-Then run the following command:
-
+### 3. Fine-tune SimSwap
+Next, fine-tune the SimSwap model by running:
 ```bash
 python main.py \
         --phase train \
-        --dataset path/to/your/root/of/data \
+        --dataset path/to/train/images/root \
         --expr_name finetune \
-        --run_name name/of/this/run \
-        --out_root path/to/the/root/folder/for/output \
-        --lambda_au_path path/to/au/weights.npy \
+        --run_name <run_name> \
+        --lambda_au_path output/xgboost/au_weights_<w_name>.npy \
         --lambda_feat 2 \
         --lambda_id 10 \
         --lambda_rec 15 \
@@ -61,66 +73,60 @@ python main.py \
         --pcgrad \
         --resize_or_crop scale_width
 ```
-Now checkpoints of the final model are saved to  `./checkpoints/expr_name/run_name`.
-To test the model run the following:
+> **Note:** To disable PCGrad, simply omit the `--pcgrad` flag.
+
+Model checkpoints will be saved to `./checkpoints/finetune/<run_name>`.
+
+## Evaluation
+### 1. Test Loss & Swap Metrics
+To evaluate the fine-tuned model on test samples, run:
 ```bash
 python main.py \
         --phase test \
-        --dataset path/to/your/root/of/data \
+        --dataset path/to/train/images/root \
         --expr_name finetune \
-        --run_name name/of/this/run \
-        --out_root path/to/the/root/folder/for/output \
-        --root_video path/to/folder/of/videos/for/video/evaluation \
-        --openface_bin path/to/save/folder/of/openface \
-        --load_lambda_au \
-        --lambda_au_path path/to/au/weights.npy \
-        --load_pretrain path/to/model/checkpoint \
-        --which_epoch 100
-```
-To analyze PD features of swapped videos you should run the following command to extract and save pd features. Here `--root_video` must be the root folder of videos of test subjects, e.g `./root/test`.
-```bash
-python main.py \
-        --phase test \
-        --run_name name/of/this/run \
-        --out_root path/to/the/root/folder/for/output \
-        --root_video path/to/root/folder/of/videos \
-        --load_lambda_au \
-        --lambda_au_path path/to/au/weights.npy \
-        --load_pretrain path/to/model/checkpoint \
-        --pd_analysis \
+        --run_name <run_name> \
+        --out_root output/test_samples \
+        --root_video path/to/test/videos/root \
+        --openface_bin path/to/openface/bin \
+        --load_pretrain ./checkpoints/finetune/<run_name> \
         --pd_analysis_for_swap \
         --which_epoch 100
 ```
-To extract PD features of real videos you should delete the `pd_analysis_for_swap` flag.
+Evaluation outputs will be saved to `output/test_samples/<run_name>`.
 
-To train and test the XGBoost you should run:
+### 2. PD metrics
+Evaluate Parkinson’s Disease (PD) classification metrics by running XGBoost on the swapped video features:
 ```bash
 python XGBoost.py \
-    --models dictionary/of/desired/models/to/analyze \
-    --out_dir directory/to/save/results \
-    --base_dir directory/of/runs \
-    --train_root root/directory/to/your/train/videos \
-    --test_root root/directory/to/your/test/videos \
+    --models '{"<run_name>": "<model_alias>"}' \
+    --out_dir output/xgboost/results \
+    --base_dir ./output/test_samples \
+    --train_root path/to/train/test_features.csv \
+    --test_root path/to/test/test_features.csv \
     --numAU 25 \
     --num_seed 5 \
     --analyze_models
 ```
-Note that `models` should be a map of run folders to a name like: `'{"pcgrad_w1":"pcw1"}'`. 
-Examples of all of these commands are shown in `test.sh` file.
+> **Note:** `--models` accepts a JSON mapping of run names to model aliases (e.g., `'{"pcgrad_w1": "pcw1"}'`).
 
-Finally to plot the results you can run the following commands:
+Results will be written to `output/xgboost/results`. Refer to `test.sh` for complete execution examples.
+
+## Plot
+### Frame-Level Plots
+To visualize frame-level evaluation metrics:
 ```bash
 python output/plots/plot_charts6.py \
-    --models dictionary/of/desired/models/to/plot \
-    --base_model name/of/base/model \
-    --non_base_models names/of/non/base/models \
-    --out_dir output/directory \
-    --base_dir directory/of/runs \
+    --models '{"<run_name>": "<model_alias>"}' \
+    --base_model <base_alias> \
+    --non_base_models <non_base_alias_1> <non_base_alias_2> \
+    --out_dir output/results \
+    --base_dir output/test_samples \
     --id_root "./id_imgs" \
-    --pd_results_path path/to/xgboost_results.csv \
-    --pd_loss_path path/to/PD_loss.csv \
-    --au_weights_paths list/of/paths/of/au/weights \
-    --group_names list/of/names/of/au/weights \
+    --pd_results_path output/xgboost/results/xgboost_results.csv \
+    --pd_loss_path output/xgboost/results/PD_loss.csv \
+    --au_weights_paths <path/to/au_weights_w_name1.npy> <path/to/au_weights_w_name2.npy> \
+    --group_names <w_name1> <w_name2> \
     --numAU 25 \
     --num_seed 5 \
     --scalar_metrics id au feat rec \
@@ -138,16 +144,17 @@ python output/plots/plot_charts6.py \
     --delta \
     --delta_group
 ```
-And for video plots run:
+### Video-Level Plots
+To generate video-level metric plots:
 ```bash
 python output/plots/plot_charts6.py \
-    --models dictionary/of/desired/models/to/plot \
-    --base_model name/of/base/model \
-    --non_base_models names/of/non/base/models \
-    --out_dir output/directory \
-    --base_dir directory/of/runs \
-    --au_weights_paths list/of/paths/of/au/weights \
-    --group_names list/of/names/of/au/weights \
+    --models '{"<run_name>": "<model_alias>"}' \
+    --base_model <base_alias> \
+    --non_base_models <non_base_alias_1> <non_base_alias_2> \
+    --out_dir output/results \
+    --base_dir output/test_samples \
+    --au_weights_paths <path/to/au_weights_w_name1.npy> <path/to/au_weights_w_name2.npy> \
+    --group_names <w_name1> <w_name2> \
     --numAU 25 \
     --num_seed 5 \
     --scalar_metrics loss_45 corr_45 agr_45 \
@@ -163,8 +170,51 @@ python output/plots/plot_charts6.py \
     --delta \
     --delta_group
 ```
-To see the training progress by `mlflow` run:
+
+## Statistical analysis
+Statistical testing (e.g., Paired Wilcoxon Signed-Rank test, effect size 𝑟, and post-hoc power analysis) can be computed for both frame- and video-level metrics:
+
+### Frame-Level Analysis
+```bash
+python statistical_tests.py \
+    --models '{"<run_name>": "<model_alias>"}' \
+    --weight_map '{"<model_alias>": "<w_name>"}' \
+    --base_model <base_alias> \
+    --non_base_models <non_base_alias_1> <non_base_alias_2> \
+    --out_path output/results/statistical_results_frame.txt \
+    --base_dir ./output/test_samples \
+    --weight_dir output/xgboost \
+    --weights <w_name1> <w_name2> \
+    --numAU 25 \
+    --num_seed 5 \
+    --frame \
+    --scalar_metrics id rec feat \
+    --vec2sc_metrics per_au agr \
+    --vec_metrics per_au agr
+```
+### Video-Level Analysis
+```bash
+python statistical_tests.py \
+    --models '{"<run_name>": "<model_alias>"}' \
+    --weight_map '{"<model_alias>": "<w_name>"}' \
+    --base_model <base_alias> \
+    --non_base_models <non_base_alias_1> <non_base_alias_2> \
+    --out_path output/results/statistical_results_video.txt \
+    --base_dir ./output/test_samples \
+    --weight_dir output/xgboost \
+    --weights <w_name1> <w_name2> \
+    --numAU 25 \
+    --num_seed 5 \
+    --video \
+    --scalar_metrics loss_45 agr_45 corr_45 \
+    --vec2sc_metrics loss agr corr \
+    --vec_metrics loss agr corr
+```
+
+## Experiment Tracking (MLflow)
+To inspect training progression, losses, and artifacts in the MLflow dashboard:
 ```bash
 mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
-
 ```
+Navigate to http://localhost:5001 in your browser.
+
