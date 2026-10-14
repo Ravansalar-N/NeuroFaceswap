@@ -4,7 +4,7 @@ import cv2
 import random
 import numpy as np
 from PIL import Image
-
+import re
 import torch
 import torch.nn.functional as F
 
@@ -20,6 +20,7 @@ from util.reverse2original import reverse2wholeimage
 
 import onnxruntime as ort
 import matplotlib.pyplot as plt
+from tqdm import tqdm
 
 # Reduce ONNX Runtime logging (hide warnings)
 ort.set_default_logger_severity(3)  # 0=VERBOSE, 1=INFO, 2=WARNING, 3=ERROR, 4=FATAL
@@ -97,9 +98,10 @@ def vector_stats(x):
     sd  = np.std(arr, axis=0)/4
     return avg.tolist(), sd.tolist()
        
-def Test(model, detect_app, parsing_net, latent_id, pic_b, output_path, no_simswaplogo=True):
+def Test(model, detect_app, parsing_net, latent_id, pic_b,pic_c, output_path, no_simswaplogo=True):
     #pic_a: id
     #pic_b: source
+    #pic_c: support source for temporal losses
 
     torch.nn.Module.dump_patches = True
 
@@ -111,6 +113,9 @@ def Test(model, detect_app, parsing_net, latent_id, pic_b, output_path, no_simsw
         img_b_whole = cv2.imread(pic_b)
         img_b_align_crop_list, b_mat_list = detect_app.get(img_b_whole,crop_size)
 
+        img_c_whole = cv2.imread(pic_c)
+        img_c_align_crop_list, c_mat_list = detect_app.get(img_c_whole,crop_size)
+
         swap_result_list = []
         b_align_crop_tenor_list = []
         loss_list = []
@@ -120,7 +125,11 @@ def Test(model, detect_app, parsing_net, latent_id, pic_b, output_path, no_simsw
             b_align_crop_tenor = _totensor(cv2.cvtColor(b_align_crop,cv2.COLOR_BGR2RGB))[None,...].cuda()
             b_align_crop_tenor_for_model = (b_align_crop_tenor * 2) - 1
 
-            loss, swap_result = model(None, b_align_crop_tenor_for_model, latent_id, True, mode='test')
+            c_align_crop_tenor = _totensor(cv2.cvtColor(img_c_align_crop_list[0],cv2.COLOR_BGR2RGB))[None,...].cuda()
+            c_align_crop_tenor_for_model = (c_align_crop_tenor * 2) - 1
+
+            loss, swap_result = model(None, b_align_crop_tenor_for_model, \
+                c_align_crop_tenor_for_model, latent_id, True, mode='test')
 
             loss_list.append(loss)
             swap_result_list.append(swap_result[0])
@@ -179,12 +188,12 @@ def Eval(opt):
     
     
     loss_all = {
-        "id1": {"id": [], "au": [], "pau": [], "feat": [], "rec": [], "agr": []},
-        "id2": {"id": [], "au": [], "pau": [], "feat": [], "rec": [], "agr": []}
+        "id1": {"id": [], "au": [], "pau": [], "feat": [], "rec": [], "agr": [], "vel": [], "corr": []},
+        "id2": {"id": [], "au": [], "pau": [], "feat": [], "rec": [], "agr": [], "vel": [], "corr": []}
     }
 
     sample_per_sbj = 10
-    for subject in os.listdir(root_dir):
+    for subject in tqdm(os.listdir(root_dir), desc='Evaluating images'):
 
         subject_path = os.path.join(root_dir, subject)
         if not os.path.isdir(subject_path):
@@ -200,8 +209,8 @@ def Eval(opt):
         swaps = {"id1": [], "id2": []}
 
         loss_sbj = {
-            "id1": {"id":0,"au":0,"pau":0, "feat":0, "rec":0, "agr": 0},
-            "id2": {"id":0,"au":0,"pau":0, "feat":0, "rec":0, "agr": 0}
+            "id1": {"id":0,"au":0,"pau":0, "feat":0, "rec":0, "agr": 0, "vel": 0, "corr": 0},
+            "id2": {"id":0,"au":0,"pau":0, "feat":0, "rec":0, "agr": 0, "vel": 0, "corr": 0}
         }
 
         for i, img in enumerate(chosen):
@@ -209,6 +218,21 @@ def Eval(opt):
             src_path = os.path.join(subject_path, img)
             sources.append(src_path)
 
+            match = re.search(r'(.*_frame_)(\d+)(\.\w+)', img)
+            if match:
+                prefix, frame_idx_str, ext = match.groups()
+                num_digits = len(frame_idx_str) # 5 رقم
+                frame_idx = int(frame_idx_str)
+                next_frame_idx = frame_idx + 1
+                img2 = f"{prefix}{next_frame_idx:0{num_digits}d}{ext}"
+
+                if not os.path.exists(img2):
+                    prev_frame_idx = max(0, frame_idx - 1)
+                    img2 = f"{prefix}{prev_frame_idx:0{num_digits}d}{ext}"
+            else:
+                # حالت فال‌بک در صورت عدم تطابق با الگو
+                img2 = img
+            src_path2 = os.path.join(subject_path, img2)
             for key, id_latent in id_latents.items():
 
                 swap_path = os.path.join(temp_swap, f"{subject}_{key}_{i}.jpg")
@@ -218,6 +242,7 @@ def Eval(opt):
                     parseNet,
                     id_latent,
                     src_path,
+                    src_path2,
                     swap_path,
                     no_simswaplogo=True
                 )
@@ -228,6 +253,9 @@ def Eval(opt):
                 loss_sbj[key]["feat"]  += loss['loss_feat'].item()
                 loss_sbj[key]["rec"]  += loss['loss_rec'].item()
                 loss_sbj[key]["agr"] += loss['pau_agreement']
+                loss_sbj[key]["vel"] += loss['pau_vel']
+                loss_sbj[key]["corr"] += loss['pau_corr']
+
                 
                 swaps[key].append(swap_path)
 
@@ -240,8 +268,10 @@ def Eval(opt):
             loss_sbj[key]["rec"] /= sample_per_sbj
             loss_sbj[key]["pau"] /= sample_per_sbj
             loss_sbj[key]["agr"] /= sample_per_sbj
+            loss_sbj[key]["vel"] /= sample_per_sbj
+            loss_sbj[key]["corr"] /= sample_per_sbj
 
-            for k in ["id","au","pau","feat","rec", "agr"]:
+            for k in ["id","au","pau","feat","rec", "agr", "vel", "corr"]:
                 loss_all[key][k].append(loss_sbj[key][k])
 
         save_path = os.path.join(output_root, f"{subject}_grid.jpg")
@@ -262,17 +292,21 @@ def Eval(opt):
             "loss1_feat_m": float(loss_sbj["id1"]["feat"]),
             "loss1_rec_m": float(loss_sbj["id1"]["rec"]),
             "loss1_agr_m": loss_sbj["id1"]["agr"].tolist(),
+            "loss1_vel_m": loss_sbj["id1"]["vel"].tolist(),
+            "loss1_corr_m": loss_sbj["id1"]["corr"].tolist(),
             "loss2_id_m": float(loss_sbj["id2"]["id"]),
             "loss2_au_m": float(loss_sbj["id2"]["au"]),
             "loss2_per_au_m": loss_sbj["id2"]["pau"].tolist(),
             "loss2_feat_m": float(loss_sbj["id2"]["feat"]),
             "loss2_rec_m": float(loss_sbj["id2"]["rec"]),
             "loss2_agr_m": loss_sbj["id2"]["agr"].tolist(),
+            "loss2_vel_m": loss_sbj["id2"]["vel"].tolist(),
+            "loss2_corr_m": loss_sbj["id2"]["corr"].tolist()
         }
 
         loss_log.append(log_data)
 
-        print("saved:", save_path)
+        # print("saved:", save_path)
 
 
     log_total = {"subject": "total"}
@@ -288,7 +322,7 @@ def Eval(opt):
             log_total[f"loss{loss_num}_{k}_se"] = se
 
         # vector loss: pau per AU
-        for k in ["pau", "agr"]:
+        for k in ["pau", "agr", "vel", "corr"]:
             avg, se = vector_stats(loss_all[key][k])
             log_total[f"loss{loss_num}_{k}_avg"] = avg
             log_total[f"loss{loss_num}_{k}_se"] = se
@@ -361,7 +395,7 @@ def Eval_ID(opt):
 
     female_subjects = ['PD-S01', 'PD-S08']
     sample_per_sbj = 10
-    for subject in os.listdir(root_dir):
+    for subject in tqdm(os.listdir(root_dir), desc='Evaluating different IDs'):
 
         subject_path = os.path.join(root_dir, subject)
         if not os.path.isdir(subject_path):

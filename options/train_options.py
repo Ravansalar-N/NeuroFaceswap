@@ -46,13 +46,15 @@ class TrainOptions(BaseOptions):
         self.parser.add_argument('--num_D', type=int, default=2, help='number of discriminators to use')
         self.parser.add_argument('--n_layers_D', type=int, default=4, help='only used if which_model_netD==n_layers')
         self.parser.add_argument('--ndf', type=int, default=64, help='# of discrim filters in first conv layer')    
-        self.parser.add_argument('--lambda_feat', type=float, default=10.0, help='weight for feature matching loss')
+        self.parser.add_argument('--lambda_feat', type=float, default=2.0, help='weight for feature matching loss')
         self.parser.add_argument('--lambda_id', type=float, default=10.0, help='weight for id loss')
-        self.parser.add_argument('--lambda_rec', type=float, default=10.0, help='weight for reconstruction loss')
+        self.parser.add_argument('--lambda_rec', type=float, default=15.0, help='weight for reconstruction loss')
         self.parser.add_argument('--lambda_GP', type=float, default=10.0, help='weight for gradient penalty loss')
         self.parser.add_argument('--lambda_au_indices', type=int, nargs='*', default=[])
         self.parser.add_argument('--lambda_au_values', type=float, nargs='*', default=[])
-        self.parser.add_argument('--lambda_au_factor', type=float, default=1)
+        self.parser.add_argument('--lambda_au_factor', type=float, default=1, help="weight for loss au")
+        self.parser.add_argument('--lambda_vel_factor', type=float, default=1, help="weight for loss velocity of au")
+        self.parser.add_argument('--lambda_corr_factor', type=float, default=1, help="weight for loss correlation of velocity of au")
         self.parser.add_argument('--au_threshold', type=float, default=0.3)
         self.parser.add_argument('--lambda_au_path', type=str, default='./output/pd_plots/au_weights.npy', help='path to au weights')
         self.parser.add_argument('--load_lambda_au', action='store_true', help='if specified, loads au weights from specified path (instead of defining from scratch)')
@@ -101,10 +103,10 @@ class TrainOptions(BaseOptions):
 
         args = vars(self.opt)
 
-        print('------------ Options -------------')
-        for k, v in sorted(args.items()):
-            print('%s: %s' % (str(k), str(v)))
-        print('-------------- End ----------------')
+        # print('------------ Options -------------')
+        # for k, v in sorted(args.items()):
+        #     print('%s: %s' % (str(k), str(v)))
+        # print('-------------- End ----------------')
 
         # save to the disk
         if self.opt.isTrain:

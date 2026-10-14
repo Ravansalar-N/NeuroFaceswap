@@ -218,3 +218,4 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
 ```
 Navigate to http://localhost:5001 in your browser.
 
+> **Note:** Example commands are in `test.sh` and `results.sh`.

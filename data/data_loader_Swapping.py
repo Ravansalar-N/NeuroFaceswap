@@ -5,6 +5,7 @@ import random
 from PIL import Image
 from torch.utils import data
 from torchvision import transforms as T
+import re
 
 class data_prefetcher():
     def __init__(self, loader):
@@ -24,23 +25,26 @@ class data_prefetcher():
 
     def preload(self):
         try:
-            self.src_image1, self.src_image2 = next(self.dataiter)
+            self.src_image1, self.src_image2, self.src_image3 = next(self.dataiter)
         except StopIteration:
             self.dataiter = iter(self.loader)
-            self.src_image1, self.src_image2 = next(self.dataiter)
+            self.src_image1, self.src_image2, self.src_image3 = next(self.dataiter)
             
         with torch.cuda.stream(self.stream):
             self.src_image1  = self.src_image1.cuda(non_blocking=True)
             self.src_image1  = self.src_image1.sub_(self.mean).div_(self.std)
             self.src_image2  = self.src_image2.cuda(non_blocking=True)
             self.src_image2  = self.src_image2.sub_(self.mean).div_(self.std)
+            self.src_image3  = self.src_image3.cuda(non_blocking=True)
+            self.src_image3  = self.src_image3.sub_(self.mean).div_(self.std)
 
     def next(self):
         torch.cuda.current_stream().wait_stream(self.stream)
         src_image1  = self.src_image1
         src_image2  = self.src_image2
+        src_image3  = self.src_image3
         self.preload()
-        return src_image1, src_image2
+        return src_image1, src_image2, src_image3
     
     def __len__(self):
         """Return the number of images."""
@@ -88,9 +92,32 @@ class SwappingDataset(data.Dataset):
 
         filename1   = dir_tmp1[random.randint(0,dir_tmp1_len-1)]
         filename2   = dir_tmp1[random.randint(0,dir_tmp1_len-1)]
-        image1      = self.img_transform(Image.open(filename1))
-        image2      = self.img_transform(Image.open(filename2))
-        return image1, image2
+
+        match = re.search(r'(.*_frame_)(\d+)(\.\w+)', filename1)
+        if match:
+            prefix, frame_idx_str, ext = match.groups()
+            num_digits = len(frame_idx_str) # 5 رقم
+            frame_idx = int(frame_idx_str)
+
+            # تلاش برای انتخاب فریم بعدی t+1
+            next_frame_idx = frame_idx + 1
+            filename3 = f"{prefix}{next_frame_idx:0{num_digits}d}{ext}"
+
+            # اگر فریم بعدی وجود نداشت (آخر ویدیو بود)، فریم قبلی t-1 را برمی‌داریم
+            if not os.path.exists(filename3):
+                prev_frame_idx = max(0, frame_idx - 1)
+                filename3 = f"{prefix}{prev_frame_idx:0{num_digits}d}{ext}"
+        else:
+            # حالت فال‌بک در صورت عدم تطابق با الگو
+            filename3 = filename1
+
+        # لود و تبدیل تصاویر
+        image1 = self.img_transform(Image.open(filename1))
+        image2 = self.img_transform(Image.open(filename2))
+        image3 = self.img_transform(Image.open(filename3))
+
+        return image1, image2, image3
+
     
     def __len__(self):
         """Return the number of images."""

@@ -227,6 +227,34 @@ class fsModel(BaseModel):
         #return np.dot(x1, x2) / (np.linalg.norm(x1) * np.linalg.norm(x2))
         return torch.sum(x1 * x2, dim=1) / (torch.norm(x1, dim=1) * torch.norm(x2, dim=1))
     
+    def temporal_loss(self, pred_au_t, pred_au_next, true_au_t, true_au_next):
+        """
+        pred_au_t, pred_au_next: خروجی OpenGraphAU برای فریم سواپ‌شده در زمان t و t+7 -> shape: (B, num_aus)
+        true_au_t, true_au_next: AU تارگت/واقعی در زمان t و t+7 -> shape: (B, num_aus)
+        """
+        # دینامیک زمانی (تغییرات حرکت عضلات صورت بین دو فریم متوالی)
+        delta_true = true_au_next - true_au_t
+        delta_pred = pred_au_next - pred_au_t
+
+        # ۱. خطای اندازه تغییرات زمانی (Temporal Velocity Loss)
+        diff_vel = F.smooth_l1_loss(delta_pred, delta_true, beta=0.05, reduction='none')
+        loss_vel = diff_vel.mean(dim=0)
+
+        # ۲. ضریب همبستگی پیرسون بین دو بردار تغییرات (Pearson Correlation Loss)
+        # مرکزیت‌دهی نسبت به میانگین در امتداد بعد فریم یا ویژگی
+        d_p = delta_pred - delta_pred.mean(dim=0, keepdim=True)
+        d_t = delta_true - delta_true.mean(dim=0, keepdim=True)
+
+        norm_p = torch.norm(d_p, p=2, dim=0)
+        norm_t = torch.norm(d_t, p=2, dim=0)
+
+        cosine_sim = (d_p * d_t).sum(dim=0) / (norm_p * norm_t + 1e-8)  # shape: (num_aus,)
+        cosine_sim = torch.clamp(cosine_sim, -1.0, 1.0)
+        # مقدار همبستگی بین -1 تا +1 است؛ لوس معکوس (1 - r) بین 0 تا 2
+        loss_corr = 1.0 - cosine_sim  # shape: (num_aus,)
+        
+        return loss_vel , loss_corr
+
     def ID_latent(self, img_id):
         # img_id: tensor, [0,1]
         img_id_112      = F.interpolate(img_id,size=(112,112))#, mode='bicubic'
@@ -234,12 +262,16 @@ class fsModel(BaseModel):
         latent_id       = self.netArc(img_id_112)
         return F.normalize(latent_id, p=2, dim=1)
 
-    def forward(self, img_id, img_att, latent_id, for_G=True, mode='train'):
+    def forward(self, img_id, img_att, img_att_next, latent_id, for_G=True, mode='train'):
         loss_D_fake, loss_D_real, loss_D_GP = 0, 0, 0
-        loss_G_GAN, loss_G_GAN_Feat, loss_G_AU, loss_G_ID, loss_G_Rec = 0,0,0,0,0
+        loss_G_GAN, loss_G_GAN_Feat, loss_G_AU, loss_G_ID, loss_G_Rec, loss_G_vel, loss_G_corr = 0,0,0,0,0,0,0
         # img_att:(-1,1),   img_fake:(0,1)
-        img_fake = self.netG.forward(img_att, latent_id)  
+        img_fake = self.netG.forward(img_att, latent_id)
         img_att = (img_att + 1)/2  #(0,1)
+        if img_att_next is not None:
+            img_fake_next = self.netG.forward(img_att_next, latent_id)  
+            img_att_next = (img_att_next + 1)/2  #(0,1)
+
         # print(f'source range:{img_att.min()}, {img_att.max()}')
         # print(f'fake range:{img_fake.min()}, {img_fake.max()}')
         img_fake_downsample = self.downsample(img_fake)
@@ -307,41 +339,36 @@ class fsModel(BaseModel):
                 loss_G_Rec = self.criterionRec(img_fake, img_att) * self.opt.lambda_rec
 
                 #G_AU
-                # au_real, au_cols, _, _ = self.extract_AU(img_att)
-                # au_real = torch.from_numpy(au_real).float().to(img_att.device)
 
-                # au_fake, _ , _, _ = self.extract_AU(img_fake)
-                # au_fake = torch.from_numpy(au_fake).float().to(img_att.device)
-
-                # ---- تبدیل lambda_au به tensor ----
-                # lambda_au = torch.tensor(self.opt.lambda_au, dtype=torch.float32).to(img_att.device)  # (17,)
                 img_att_forAU = self.spNorm(img_att)
+                img_att_next_forAU = self.spNorm(img_att_next)
                 img_fake_forAU = self.spNorm(img_fake)
+                img_fake_next_forAU = self.spNorm(img_fake_next)
                 with torch.no_grad():
                     au_real = self.netAU(img_att_forAU)[:, :self.numAU].detach()
+                    au_real_next = self.netAU(img_att_next_forAU)[:, :self.numAU].detach()
                 au_fake = self.netAU(img_fake_forAU)[:, :self.numAU]
-                
+                au_fake_next = self.netAU(img_fake_next_forAU)[:, :self.numAU]
+                loss_vel, loss_corr = self.temporal_loss(au_fake, au_fake_next, au_real, au_real_next)
+
+                # 1. au
                 delta_au = au_fake - au_real
                 per_au_loss = F.smooth_l1_loss(delta_au, torch.zeros_like(delta_au), beta=0.05, reduction='none')
                 per_au_loss = 100*per_au_loss.mean(dim=0) 
-                # au_real = self.netAU(img_att_forAU)[:, :self.numAU]
-                # au_fake = self.netAU(img_fake_forAU)[:, :self.numAU]
-                # print(au_real.shape)
-                # print(au_real, au_fake)
-                # ---- محاسبه MSE بدون reduction ----
-                # خروجی shape: (B, self.numAU)
-                # per_au_loss = 1000 * (au_fake - au_real) ** 2
-                
-                # per_au_loss = per_au_loss.mean(dim=0)
-
                 weighted_au_loss = per_au_loss * self.lambda_au  # (self.numAU,)
-
-                # loss_G_AU = weighted_au_loss.mean()
-                # loss_G_AU = (self.opt.lambda_au_factor *100) * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
                 loss_G_AU = (self.opt.lambda_au_factor) * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
 
+                # 2. velocity of au
+                loss_vel = 100 * loss_vel
+                weighted_loss_vel = self.lambda_au * loss_vel
+                loss_G_vel = (self.opt.lambda_vel_factor) * weighted_loss_vel.sum() / (self.lambda_au.sum() + 1e-8)
 
-                return [loss_G_GAN[0], loss_G_GAN_Feat, loss_G_AU, loss_G_ID, loss_G_Rec, per_au_loss.mean()], img_fake
+                # 3. correlation of au velocities
+                # loss_corr = 100 * loss_corr
+                weighted_loss_corr = self.lambda_au * loss_corr
+                loss_G_corr = (self.opt.lambda_corr_factor) * weighted_loss_corr.sum() / (self.lambda_au.sum() + 1e-8)
+
+                return [loss_G_GAN[0], loss_G_GAN_Feat, loss_G_ID, loss_G_Rec, loss_G_AU, loss_G_vel, loss_G_corr], [per_au_loss.mean(), loss_vel.mean(), loss_corr.mean()], img_fake
 
         
         elif mode=='test':
@@ -361,20 +388,32 @@ class fsModel(BaseModel):
             
             au_real = self.netAU(img_att_forAU)[:, :self.numAU]
             au_fake = self.netAU(img_fake_forAU)[:, :self.numAU]
+            
+
             delta_au = au_fake - au_real
             per_au_loss = F.smooth_l1_loss(delta_au, torch.zeros_like(delta_au), beta=0.05, reduction='none')
             per_au_loss = 100 * per_au_loss.mean(dim=0)  
-
-            # print(au_real, au_fake)
-            # محاسبه فاصله به صورت بچ
-            # per_au_loss = (1000 * (au_fake - au_real) ** 2).mean(dim=0) # خروجی (17,) یا (18,) بسته به تعداد AUها
-            # if ((au_fake_cl[:, 13]- au_real_cl[:,13])**2).mean() != 0:
-            #     print(((au_fake[:,13]- au_real[:,13])**2).mean(), ((au_fake_cl[:, 13]- au_real_cl[:,13])**2).mean())
-            # loss_G_AU = (per_au_loss * self.lambda_au).mean()
-
-            # weighted_au_loss = self.opt.lambda_au_factor * per_au_loss * self.lambda_au
             weighted_au_loss =  per_au_loss * self.lambda_au
             loss_G_AU = self.opt.lambda_au_factor * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
+            
+            loss_vel, loss_corr = torch.zeros_like(per_au_loss), torch.zeros_like(per_au_loss)
+            if img_att_next is not None:
+                img_att_next_forAU = self.spNorm(img_att_next)
+                img_fake_next_forAU = self.spNorm(img_fake_next)
+                au_real_next = self.netAU(img_att_next_forAU)[:, :self.numAU]
+                au_fake_next = self.netAU(img_fake_next_forAU)[:, :self.numAU]
+                loss_vel, loss_corr = self.temporal_loss(au_fake, au_fake_next, au_real, au_real_next)
+
+                # velocity of au
+                loss_vel = 100 * loss_vel
+                weighted_loss_vel = self.lambda_au * loss_vel
+                loss_G_vel = (self.opt.lambda_vel_factor) * weighted_loss_vel.sum() / (self.lambda_au.sum() + 1e-8)
+
+                # correlation of au velocities
+                # loss_corr = 100 * loss_corr
+                weighted_loss_corr = self.lambda_au * loss_corr
+                loss_G_corr = (self.opt.lambda_corr_factor) * weighted_loss_corr.sum() / (self.lambda_au.sum() + 1e-8)
+
 
             # 3. feature matching loss
             fea1_fake = self.netD1.forward(img_fake)
@@ -416,6 +455,8 @@ class fsModel(BaseModel):
                 "loss_feat": loss_G_GAN_Feat,
                 "loss_rec": loss_G_Rec,
                 "pau_agreement": pau_agreement.detach().cpu().numpy(),
+                "pau_vel": loss_vel.detach().cpu().numpy(),
+                "pau_corr": loss_corr.detach().cpu().numpy(),
                 "pau_fake": au_fake.detach().cpu().numpy(),
                 "pau_real": au_real.detach().cpu().numpy()
             }

@@ -23,7 +23,7 @@ if __name__ == '__main__':
             extract_AU_features(opt)
         else:
             Eval(opt)
-            Eval_ID(opt)
+            # Eval_ID(opt)
             Eval_video(opt)
             extract_AU_features(opt)
         

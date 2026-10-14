@@ -114,7 +114,7 @@ def Train(opt):
             mlflow.log_metric("LR", lr, step=step)
             for interval in range(opt.times_G + 1):
                 random.shuffle(randindex)
-                src_image1, src_image2  = train_loader.next()
+                src_image1, src_image2, src_image3  = train_loader.next()
                 
                 if step%2 == 0:
                     img_id = src_image2
@@ -135,7 +135,7 @@ def Train(opt):
                     model.netD1.train()
                     model.netD2.train()
 
-                    loss_list_D, img_fake = model(img_id, src_image1, latent_id, for_G=False)
+                    loss_list_D, img_fake = model(img_id, src_image1, src_image3, latent_id, for_G=False)
                     
                     loss_D          = loss_list_D[1] + loss_list_D[2]
                     model.optimizer_D.zero_grad()
@@ -153,13 +153,13 @@ def Train(opt):
 
                     model.netG.train()
 
-                    loss_list_G, img_fake = model(img_id, src_image1, latent_id, for_G=True)
-                    loss_G      = sum(loss_list_G[:5])
+                    loss_list_G, loss_list_AU, img_fake = model(img_id, src_image1, src_image3, latent_id, for_G=True)
+                    loss_G = sum(loss_list_G)
 
                     model.optimizer_G.zero_grad()    
 
                     if opt.pcgrad:
-                        loss_G_pcgrad = [loss_list_G[0]+loss_list_G[1]+loss_list_G[3]+loss_list_G[4], loss_list_G[2]]
+                        loss_G_pcgrad = [sum(loss_list_G[:4]),  sum(loss_list_G[4:])]
                         task_names = ['rest', 'au']
                         should_log = ((step + 1) % opt.log_frep == 0)
                         grad_metrics = model.optimizer_G.pc_backward(loss_G_pcgrad, task_names=task_names, compute_metrics=should_log)
@@ -179,35 +179,43 @@ def Train(opt):
                 model.netD2.eval()
                 
                 with torch.no_grad():
-                    src_image1_test, src_image2_test = test_loader.next()
+                    src_image1_test, src_image2_test, src_image3_test = test_loader.next()
 
                     img_id_for_arc = (src_image2_test + 1) / 2 
                     latent_id_t  = model.ID_latent(img_id_for_arc)
                     
-                    loss_list_G_t, _ = model(src_image2_test, src_image1_test, latent_id_t, for_G=True, mode='train')
-                    loss_list_D_t, _ = model(src_image2_test, src_image1_test, latent_id_t, for_G=False, mode='train')
+                    loss_list_G_t, loss_list_AU_t, _ = model(src_image2_test, src_image1_test, src_image3_test, latent_id_t, for_G=True, mode='train')
+                    loss_list_D_t, _ = model(src_image2_test, src_image1_test, src_image3_test, latent_id_t, for_G=False, mode='train')
                     
-                    loss_G_t = sum(loss_list_G_t[:5])
+                    loss_G_t = sum(loss_list_G_t)
                     loss_D_t = loss_list_D_t[1] + loss_list_D_t[2]
                     
             errors = {
                     "G_Loss/train":loss_G.item(),
                     "G_GAN/train":loss_list_G[0].item(),
-                    "G_ID/train":loss_list_G[3].item(),
-                    "G_Rec/train":loss_list_G[4].item(),
+                    "G_ID/train":loss_list_G[2].item(),
+                    "G_Rec/train":loss_list_G[3].item(),
                     "G_feat/train":loss_list_G[1].item(),
-                    "G_au/train":loss_list_G[2].item(),
-                    "G_pau/train":loss_list_G[5].item(),
+                    "G_au/train":loss_list_G[4].item(),
+                    "G_vel/train":loss_list_G[5].item(),
+                    "G_corr/train":loss_list_G[6].item(),
+                    "G_pau/train":loss_list_AU[0].item(),
+                    "G_pvel/train":loss_list_AU[1].item(),
+                    "G_pcorr/train":loss_list_AU[2].item(),
                     "D_fake/train":loss_list_D[2].item(),
                     "D_real/train":loss_list_D[1].item(),
                     "D_loss/train":loss_D.item(),
                     "G_Loss/test":loss_G_t.item(),
                     "G_GAN/test":loss_list_G_t[0].item(),
-                    "G_ID/test":loss_list_G_t[3].item(),
-                    "G_Rec/test":loss_list_G_t[4].item(),
+                    "G_ID/test":loss_list_G_t[2].item(),
+                    "G_Rec/test":loss_list_G_t[3].item(),
                     "G_feat/test":loss_list_G_t[1].item(),
-                    "G_au/test":loss_list_G_t[2].item(),
-                    "G_pau/test":loss_list_G_t[5].item(),
+                    "G_au/test":loss_list_G_t[4].item(),
+                    "G_vel/test":loss_list_G_t[5].item(),
+                    "G_corr/test":loss_list_G_t[6].item(),
+                    "G_pau/test":loss_list_AU_t[0].item(),
+                    "G_pvel/test":loss_list_AU_t[1].item(),
+                    "G_pcorr/test":loss_list_AU_t[2].item(),
                     "D_fake/test":loss_list_D_t[2].item(),
                     "D_real/test":loss_list_D_t[1].item(),
                     "D_loss/test":loss_D_t.item()
