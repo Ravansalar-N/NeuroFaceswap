@@ -21,6 +21,8 @@ def build_parser():
     parser.add_argument("--base_dir", default="output/test_samples",
                         help='dir to test samples root folder')
     parser.add_argument("--weight_dir", default="output/xgboost")
+    parser.add_argument("--pd_loss_path", default="", help='path to pd_loss_subjects.csv')
+
 
     # --- scalars ---
     parser.add_argument("--numAU", type=int, default=25)
@@ -40,6 +42,8 @@ def build_parser():
     # --- Flags ---
     parser.add_argument("--frame", action="store_true", default=False, help="enable frame level analysis")
     parser.add_argument("--video", action="store_true", default=False, help="enable video level analysis")
+    parser.add_argument("--pd", action="store_true", default=False, help="enable pd analysis")
+
     
     return parser
 
@@ -63,17 +67,20 @@ class StatisticalTest:
                 args.scalar_metrics, args.vec_metrics, args.vec2sc_metrics,
                 'loss_log.json', args.num_seed, args.numAU
             )
+            self.agg_data, self.agg_vec = self.aggregate_seeds()
         elif args.video:
             self.data = self.collect_video_data(
                 args.base_dir, self.models,
                 args.scalar_metrics, args.vec_metrics, args.vec2sc_metrics,
                 'video_log.json', args.num_seed, args.numAU
             )
+            self.agg_data, self.agg_vec = self.aggregate_seeds()
+        elif args.pd:
+            self.agg_data = self.collect_pd_data(pd_loss_path=args.pd_loss_path)
         else:
             print('No flag determined: frame or video?')
             return
 
-        self.agg_data, self.agg_vec = self.aggregate_seeds()
 
     def collect_experiment_data(self, base_dir, models,
                                 scalar_metrics=[], vec_metrics=[],
@@ -155,6 +162,18 @@ class StatisticalTest:
                                 )
         
         return data
+
+
+    def collect_pd_data(self, pd_loss_path='output/xgboost/pcw_exp/PD_loss_subjects.csv'):
+        agg_data = {'PD_MAE': {m: np.zeros(len(self.subjects)) for m in self.models.values()}}
+
+        df_xgb = pd.read_csv(pd_loss_path).set_index('swap_model')
+       
+        for m_key in self.models.values():
+            for i, sbj in enumerate(self.subjects):
+                agg_data['PD_MAE'][m_key][i] = df_xgb.loc[m_key, sbj] 
+        
+        return agg_data
 
     def aggregate_seeds(self):
         agg_data = {k: {m: np.zeros(len(self.subjects)) for m in self.models.values()}
@@ -240,25 +259,26 @@ class StatisticalTest:
                 "Power": f"{power:.3f}",
             })
 
-        # 2. افزودن متریک‌های PD-AUs به همان جدول
-        for metric in self.agg_vec.keys():
-            v_a = self.agg_vec[metric][weight][model_a]
-            v_b = self.agg_vec[metric][weight][model_b]
-            w_stat, p_val, mean_diff, sem_diff, effect_r, power = self._run_wilcoxon(v_a, v_b)
-            sig = ("***" if p_val < 0.001 else "**" if p_val < 0.01 else "*" if p_val < 0.05 else "n.s.")
+        if not self.args.pd:
+        
+            for metric in self.agg_vec.keys():
+                v_a = self.agg_vec[metric][weight][model_a]
+                v_b = self.agg_vec[metric][weight][model_b]
+                w_stat, p_val, mean_diff, sem_diff, effect_r, power = self._run_wilcoxon(v_a, v_b)
+                sig = ("***" if p_val < 0.001 else "**" if p_val < 0.01 else "*" if p_val < 0.05 else "n.s.")
 
-            display_name = f"{metric}_pd"  # مثال: pau_vec_pd و agr_vec_pd
-            all_rows.append({
-                "Metric": display_name,
-                f"{model_a} (Mean±SEM)": f"{np.mean(v_a):.4f} ± {stats.sem(v_a):.4f}",
-                f"{model_b} (Mean±SEM)": f"{np.mean(v_b):.4f} ± {stats.sem(v_b):.4f}",
-                f"Diff ({model_b} - {model_a})": f"{mean_diff:+.4f} ± {sem_diff:.4f}",
-                "W-Stat": f"{w_stat:.1f}",
-                "p-value": f"{p_val:.4e}",
-                "Sig.": sig,
-                "Effect r": f"{effect_r:.3f}",
-                "Power": f"{power:.3f}",
-            })
+                display_name = f"{metric}_pd"  # مثال: pau_vec_pd و agr_vec_pd
+                all_rows.append({
+                    "Metric": display_name,
+                    f"{model_a} (Mean±SEM)": f"{np.mean(v_a):.4f} ± {stats.sem(v_a):.4f}",
+                    f"{model_b} (Mean±SEM)": f"{np.mean(v_b):.4f} ± {stats.sem(v_b):.4f}",
+                    f"Diff ({model_b} - {model_a})": f"{mean_diff:+.4f} ± {sem_diff:.4f}",
+                    "W-Stat": f"{w_stat:.1f}",
+                    "p-value": f"{p_val:.4e}",
+                    "Sig.": sig,
+                    "Effect r": f"{effect_r:.3f}",
+                    "Power": f"{power:.3f}",
+                })
 
         df_all = pd.DataFrame(all_rows)
         write(df_all.to_string(index=False))
