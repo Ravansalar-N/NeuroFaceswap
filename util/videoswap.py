@@ -127,7 +127,7 @@ def video_swap(video_path, id_vetor, swap_model, detect_model, save_path, temp_r
     # image_filename_list = []
     path = os.path.join(temp_results_dir,'*.jpg')
     image_filenames = sorted(glob.glob(path))
-    print(image_filenames[0])
+    # print(image_filenames[0])
 
     first_frame = cv2.imread(image_filenames[0])
     height, width, channels = first_frame.shape

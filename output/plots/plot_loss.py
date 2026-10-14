@@ -63,7 +63,7 @@ class FramePlots:
                 for folder in all_folders:
                     if folder.lower().startswith(prefix):
                         json_path = os.path.join(base_dir, folder, json_name)
-                        
+                        # print(folder)
                         with open(json_path, "r", encoding="utf-8") as f:
                             row = json.load(f)
                             row = row[-1] if isinstance(row, list) else row

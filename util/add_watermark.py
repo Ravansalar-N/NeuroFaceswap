@@ -33,7 +33,7 @@ class watermark_image:
             logo_image = cv2.vconcat([padding, logo_image])
         
             logo_image = rotate_image(logo_image, angle)
-        print(logo_image.shape)
+        # print(logo_image.shape)
         self.logo_image = logo_image
         
         if self.logo_image.shape[2] < 4:

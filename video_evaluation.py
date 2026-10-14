@@ -56,7 +56,7 @@ def video_swap(video_path, id_vetor, swap_model, detect_model, parsing_net, save
     # video_HEIGHT = int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
     
     fps = video.get(cv2.CAP_PROP_FPS)
-    print(f'fps = {fps}')
+    # print(f'fps = {fps}')
     if  os.path.exists(temp_results_dir):
             shutil.rmtree(temp_results_dir)
 
@@ -83,7 +83,7 @@ def video_swap(video_path, id_vetor, swap_model, detect_model, parsing_net, save
                     frame_align_crop_tenor = _totensor(cv2.cvtColor(frame_align_crop,cv2.COLOR_BGR2RGB))[None,...].cuda()
                     # print(f'img_fake range:{frame_align_crop_tenor.min()}, {frame_align_crop_tenor.max()}')
                     frame_align_crop_tenor_for_model = (frame_align_crop_tenor * 2.0) - 1.0
-                    loss, swap_result = swap_model(None, frame_align_crop_tenor_for_model, id_vetor, mode='test')
+                    loss, swap_result = swap_model(None, frame_align_crop_tenor_for_model, None, id_vetor, mode='test')
                     cv2.imwrite(os.path.join(temp_results_dir, 'frame_{:0>7d}.jpg'.format(frame_index)), frame)
                     swap_result_list.append(swap_result[0])
                     frame_align_crop_tenor_list.append(frame_align_crop_tenor)
@@ -115,7 +115,7 @@ def video_swap(video_path, id_vetor, swap_model, detect_model, parsing_net, save
     # image_filename_list = []
     path = os.path.join(temp_results_dir,'*.jpg')
     image_filenames = sorted(glob.glob(path))
-    print(image_filenames[0])
+    # print(image_filenames[0])
 
     first_frame = cv2.imread(image_filenames[0])
     height, width, channels = first_frame.shape
@@ -134,7 +134,7 @@ def video_swap(video_path, id_vetor, swap_model, detect_model, parsing_net, save
 
     # Release everything
     out.release()
-    print(f"Video saved to {save_path}")
+    # print(f"Video saved to {save_path}")
     return metrics
 
 def extract_aus_openface(
@@ -246,8 +246,7 @@ def Eval_video(opt):
     log_total = {'agr': 0, 'pau_loss': 0, 'corr': 0, 'agr_45': 0, 'loss_45': 0, 'corr_45': 0}
     video_log = {}
     
-    
-    for video in video_list:
+    for video in tqdm(video_list, desc='Evaluating videos'):
         video_name = os.path.splitext(video)[0]
         id_latent = id_latents['id_m']
         video_path = os.path.join(sample_dir, video)
@@ -285,7 +284,7 @@ def Eval_video(opt):
         ])
     
 
-    for vid in openface_aus:
+    for vid in tqdm(openface_aus, desc='Evaluating AU45'):
         video_name = os.path.splitext(vid)[0]
 
         df_orig = pd.read_csv(os.path.join(sample_dir, vid))
@@ -339,6 +338,6 @@ if __name__ == '__main__':
     openface_bin = "/home/fatemeh/PD-face/OpenFace/build/bin/FeatureExtraction"
     subject_list = [f for f in os.listdir(root_dir) if not f.lower().endswith((".csv"))]
     
-    for sbj in tqdm(subject_list):
+    for sbj in tqdm(subject_list, desc='Extracting OpenFace AUs'):
         subject_path = os.path.join(root_dir, sbj)
         extract_aus_openface(in_dir=subject_path, out_dir=subject_path)

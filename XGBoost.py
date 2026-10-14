@@ -293,28 +293,12 @@ if __name__ == "__main__":
     if args.analyze_models:
         models = args.models
 
-        # models = {'pcgrad_au0_w_s' : 'pcbw',
-        #         'pcgrad_f1_w_s': 'pcfw',
-        #         'pcgrad_f1_w1_s': 'pcfw1',
-        #         'pcgrad_f1_w0_s': 'pcfw0',
-        #         'pcgrad_au0_s' : 'pcb',
-        #         'pcgrad_f1_s': 'pcf',            
-        #         'au0_w_s': 'bw',
-        #         'f1_w_s': 'fw',
-        #         'f1_w1_s': 'fw1',
-        #         'f1_w0_s': 'fw0',
-        #         'au0_s': 'b',
-        #         'aumix4d_f1_s': 'f'
-        #         }
-
-
         all_folders = os.listdir(args.base_dir)
         for s in range(1, args.num_seed):
             for m, k in models.items():
                 target_folder_prefix = f"{m}{s}"
                 
                 for folder in all_folders:
-                    # بررسی تطابق دقیق فولدر با ترکیب الگو + سید
                     if folder.lower().startswith(target_folder_prefix.lower()):
                         data_root = os.path.join(args.base_dir, folder)
                         
@@ -348,6 +332,8 @@ if __name__ == "__main__":
 
         out_score = f'{args.out_dir}/xgboost_scores.csv'
         df = pd.DataFrame(pd_scores)
+        df.to_csv(out_score, index=False)
+
         test_subjects = [c for c in df.columns if c not in ('data', 'swap_model')]
         real_ref = df[df['swap_model'] == 'real_test'][test_subjects].mean()
 
@@ -364,9 +350,11 @@ if __name__ == "__main__":
             .reset_index()
         )
 
-        # print(result)
-        df.to_csv(out_score, index=False)
         result.to_csv(f'{args.out_dir}/PD_loss.csv')
+
+        subject_diffs['swap_model'] = df_swaps['swap_model'].values
+        df_stat = subject_diffs.groupby('swap_model', as_index=False)[test_subjects].mean()
+        df_stat.to_csv(f'{args.out_dir}/PD_loss_subjects.csv')
 
         # grouped = (
         #     df.groupby('swap_model', as_index=False)[

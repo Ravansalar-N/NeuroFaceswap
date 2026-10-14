@@ -54,7 +54,7 @@ class Face_detect_crop:
         self.det_thresh = det_thresh
         self.mode = mode
         assert det_size is not None
-        print('set det-size:', det_size)
+        # print('set det-size:', det_size)
         self.det_size = det_size
         for taskname, model in self.models.items():
             if taskname=='detection':

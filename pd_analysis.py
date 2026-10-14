@@ -120,7 +120,7 @@ def video_AU_feature(input_root, output_root, model, app, latent_id=None, swap=T
     rows = []
     subjects = [f for f in os.listdir(input_root) if not f.lower().endswith((".csv"))]
     # print(subjects)
-    for sbj in tqdm(subjects):
+    for sbj in tqdm(subjects, desc='Extracting AU features'):
         sbj_path = os.path.join(input_root, sbj)
         video_list = [f for f in os.listdir(sbj_path) if f.lower().endswith((".mp4"))]
 
