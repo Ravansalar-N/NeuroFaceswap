@@ -33,9 +33,9 @@ def build_parser():
     parser.add_argument("--beta",  type=float, default=0.5, help='ratio of SHAP vs. gain: how much importance should be given to SHAP')
     parser.add_argument("--w_min",  type=float, default=3, help='min value of au weights')
     parser.add_argument("--w_max",  type=float, default=12, help='max value of au weights')
-    
-    parser.add_argument("--w_name",  type=str, default='', help='name to assign to au weights files')
+    parser.add_argument("--w_eye",  type=float, default=0, help='special value for eye weights')
 
+    parser.add_argument("--w_name",  type=str, default='', help='name to assign to au weights files')
 
     return parser
 
@@ -199,7 +199,9 @@ def extract_au_weights(model, X_tr, X_te, args):
     combined_score = args.beta * norm_shap + (1.0 - args.beta) * norm_gain
     au_weights_float = args.w_min + (args.w_max - args.w_min) * combined_score
     au_weights_int = np.round(au_weights_float).astype(int)
-
+    if args.w_eye:
+        au_weights_int[3] = args.w_eye
+        au_weights_int[5] = args.w_eye
     # 5. ذخیره بردار در فایل متنی (یک خط اعداد با فاصله)
     weight_str = " ".join(map(str, au_weights_int))
     with open(f"{args.out_dir}/au_weights_{args.w_name}.txt", "w") as f:

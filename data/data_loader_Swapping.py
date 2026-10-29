@@ -93,22 +93,25 @@ class SwappingDataset(data.Dataset):
         filename1   = dir_tmp1[random.randint(0,dir_tmp1_len-1)]
         filename2   = dir_tmp1[random.randint(0,dir_tmp1_len-1)]
 
+        filename3 = None
         match = re.search(r'(.*_frame_)(\d+)(\.\w+)', filename1)
         if match:
             prefix, frame_idx_str, ext = match.groups()
-            num_digits = len(frame_idx_str) # 5 رقم
+            num_digits = len(frame_idx_str)
             frame_idx = int(frame_idx_str)
 
-            # تلاش برای انتخاب فریم بعدی t+1
-            next_frame_idx = frame_idx + 1
-            filename3 = f"{prefix}{next_frame_idx:0{num_digits}d}{ext}"
+            # Try t+3, then t-3, then immediate adjacent frames (+1, -1)
+            candidate_offsets = [3, -3, 1, -1, 2, -2]
+            for offset in candidate_offsets:
+                cand_idx = frame_idx + offset
+                if cand_idx >= 0:
+                    cand_path = f"{prefix}{cand_idx:0{num_digits}d}{ext}"
+                    if os.path.exists(cand_path):
+                        filename3 = cand_path
+                        break
 
-            # اگر فریم بعدی وجود نداشت (آخر ویدیو بود)، فریم قبلی t-1 را برمی‌داریم
-            if not os.path.exists(filename3):
-                prev_frame_idx = max(0, frame_idx - 1)
-                filename3 = f"{prefix}{prev_frame_idx:0{num_digits}d}{ext}"
-        else:
-            # حالت فال‌بک در صورت عدم تطابق با الگو
+        # Fallback: if no adjacent frame exists or pattern didn't match, use filename1
+        if filename3 is None or not os.path.exists(filename3):
             filename3 = filename1
 
         # لود و تبدیل تصاویر

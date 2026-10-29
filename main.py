@@ -8,7 +8,7 @@ from options.train_options import TrainOptions
 
 from video_evaluation import Eval_video
 
-from pd_analysis import extract_AU_features
+from pd_analysis import extract_AU_features, extract_and_save_aus
 import os
 
 
@@ -25,5 +25,7 @@ if __name__ == '__main__':
             Eval(opt)
             # Eval_ID(opt)
             Eval_video(opt)
+            extract_and_save_aus(opt)
             extract_AU_features(opt)
+            
         

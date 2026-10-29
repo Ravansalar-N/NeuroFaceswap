@@ -50,6 +50,7 @@ class TrainOptions(BaseOptions):
         self.parser.add_argument('--lambda_id', type=float, default=10.0, help='weight for id loss')
         self.parser.add_argument('--lambda_rec', type=float, default=15.0, help='weight for reconstruction loss')
         self.parser.add_argument('--lambda_GP', type=float, default=10.0, help='weight for gradient penalty loss')
+        self.parser.add_argument('--lambda_eye', type=float, default=0.0, help='weight for eye patch loss')
         self.parser.add_argument('--lambda_au_indices', type=int, nargs='*', default=[])
         self.parser.add_argument('--lambda_au_values', type=float, nargs='*', default=[])
         self.parser.add_argument('--lambda_au_factor', type=float, default=1, help="weight for loss au")

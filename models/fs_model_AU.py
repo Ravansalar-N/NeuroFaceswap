@@ -265,6 +265,8 @@ class fsModel(BaseModel):
     def forward(self, img_id, img_att, img_att_next, latent_id, for_G=True, mode='train'):
         loss_D_fake, loss_D_real, loss_D_GP = 0, 0, 0
         loss_G_GAN, loss_G_GAN_Feat, loss_G_AU, loss_G_ID, loss_G_Rec, loss_G_vel, loss_G_corr = 0,0,0,0,0,0,0
+        # loss_G_eye = 0.0  # <--- تعریف متغیر لاس چشم
+        
         # img_att:(-1,1),   img_fake:(0,1)
         img_fake = self.netG.forward(img_att, latent_id)
         img_att = (img_att + 1)/2  #(0,1)
@@ -272,41 +274,39 @@ class fsModel(BaseModel):
             img_fake_next = self.netG.forward(img_att_next, latent_id)  
             img_att_next = (img_att_next + 1)/2  #(0,1)
 
-        # print(f'source range:{img_att.min()}, {img_att.max()}')
-        # print(f'fake range:{img_fake.min()}, {img_fake.max()}')
         img_fake_downsample = self.downsample(img_fake)
         img_att_downsample = self.downsample(img_att)
         
+        # ==================== استخراج پچ ناحیه هر دو چشم ====================
+        # H, W = img_fake.shape[2], img_fake.shape[3]
+        # y1, y2 = int(0.32 * H), int(0.55 * H)
+        # x1, x2 = int(0.15 * W), int(0.85 * W)
+        
+        # eye_fake = img_fake[:, :, y1:y2, x1:x2]
+        # eye_real = img_att[:, :, y1:y2, x1:x2]
+        # ==================================================================
+        
         if mode == 'train':
-            
             if not for_G:
-
                 # D_Fake
                 fea1_fake = self.netD1.forward(img_fake.detach())
                 fea2_fake = self.netD2.forward(img_fake_downsample.detach())
                 pred_fake = [fea1_fake, fea2_fake]
                 loss_D_fake = self.criterionGAN(pred_fake, False, for_discriminator=True)
 
-
                 # D_real
                 fea1_real = self.netD1.forward(img_att)
                 fea2_real = self.netD2.forward(img_att_downsample)
                 pred_real = [fea1_real, fea2_real]
-                fea_real = [fea1_real, fea2_real]
                 loss_D_real = self.criterionGAN(pred_real, True, for_discriminator=True)
-                #print('=====================D_Real========================')
-
-                # D_GP
 
                 loss_D_GP = 0
                 return [loss_D_GP, loss_D_real, loss_D_fake], img_fake
 
             else:
-                
                 # G_GAN
                 fea1_fake = self.netD1.forward(img_fake)
                 fea2_fake = self.netD2.forward(img_fake_downsample)
-                #pred_fake = [fea1_fake[-1], fea2_fake[-1]]
                 pred_fake = [fea1_fake, fea2_fake]
                 fea_fake = [fea1_fake, fea2_fake]
                 loss_G_GAN = self.criterionGAN(pred_fake, True, for_discriminator=False)
@@ -327,19 +327,21 @@ class fsModel(BaseModel):
                                             self.criterionFeat(fea_fake[i][j],
                                                                 fea_real[i][j].detach()) * self.opt.lambda_feat
 
-
-                #G_ID
+                # G_ID
                 img_fake_down = F.interpolate(img_fake, size=(112,112))
                 img_fake_down = self.spNorm(img_fake_down)
                 latent_fake = self.netArc(img_fake_down)
-                
-                loss_G_ID = (1 - torch.mean(self.cosin_metric(latent_fake, latent_id)))* self.opt.lambda_id
+                loss_G_ID = (1 - torch.mean(self.cosin_metric(latent_fake, latent_id))) * self.opt.lambda_id
 
-                #G_Rec
+                # G_Rec
                 loss_G_Rec = self.criterionRec(img_fake, img_att) * self.opt.lambda_rec
 
-                #G_AU
+                # ==================== Eye Patch Loss ====================
+                
+                # loss_G_eye = F.l1_loss(eye_fake, eye_real) * self.opt.lambda_eye
+                # ========================================================
 
+                # G_AU
                 img_att_forAU = self.spNorm(img_att)
                 img_att_next_forAU = self.spNorm(img_att_next)
                 img_fake_forAU = self.spNorm(img_fake)
@@ -354,8 +356,8 @@ class fsModel(BaseModel):
                 # 1. au
                 delta_au = au_fake - au_real
                 per_au_loss = F.smooth_l1_loss(delta_au, torch.zeros_like(delta_au), beta=0.05, reduction='none')
-                per_au_loss = 100*per_au_loss.mean(dim=0) 
-                weighted_au_loss = per_au_loss * self.lambda_au  # (self.numAU,)
+                per_au_loss = 100 * per_au_loss.mean(dim=0) 
+                weighted_au_loss = per_au_loss * self.lambda_au
                 loss_G_AU = (self.opt.lambda_au_factor) * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
 
                 # 2. velocity of au
@@ -364,36 +366,31 @@ class fsModel(BaseModel):
                 loss_G_vel = (self.opt.lambda_vel_factor) * weighted_loss_vel.sum() / (self.lambda_au.sum() + 1e-8)
 
                 # 3. correlation of au velocities
-                # loss_corr = 100 * loss_corr
                 weighted_loss_corr = self.lambda_au * loss_corr
                 loss_G_corr = (self.opt.lambda_corr_factor) * weighted_loss_corr.sum() / (self.lambda_au.sum() + 1e-8)
 
-                return [loss_G_GAN[0], loss_G_GAN_Feat, loss_G_ID, loss_G_Rec, loss_G_AU, loss_G_vel, loss_G_corr], [per_au_loss.mean(), loss_vel.mean(), loss_corr.mean()], img_fake
+                # اضافه کردن loss_G_eye به لیست لاس‌های بازگشتی
+                return [loss_G_GAN[0], loss_G_GAN_Feat, loss_G_ID, loss_G_Rec, loss_G_AU, loss_G_vel, loss_G_corr], \
+                       [per_au_loss.mean(), loss_vel.mean(), loss_corr.mean()], img_fake
 
-        
-        elif mode=='test':
-            # فاز ارزیابی سریع و سبک (ادغام شده تست و confusion)
+        elif mode == 'test':
             # 1. ID Loss
             img_fake_down = F.interpolate(img_fake, size=(112, 112))
             img_fake_down = self.spNorm(img_fake_down)
             latent_fake = self.netArc(img_fake_down)
             latent_fake = F.normalize(latent_fake, p=2, dim=1)
-            
-            loss_G_ID = (1 - torch.mean(self.cosin_metric(latent_fake, latent_id))) #* self.opt.lambda_id
+            loss_G_ID = (1 - torch.mean(self.cosin_metric(latent_fake, latent_id)))
 
-            # 2. AU Loss & Classification info (Confusion Matrix)
-                        
+            # 2. AU Loss
             img_att_forAU = self.spNorm(img_att)
             img_fake_forAU = self.spNorm(img_fake)
-            
             au_real = self.netAU(img_att_forAU)[:, :self.numAU]
             au_fake = self.netAU(img_fake_forAU)[:, :self.numAU]
-            
 
             delta_au = au_fake - au_real
             per_au_loss = F.smooth_l1_loss(delta_au, torch.zeros_like(delta_au), beta=0.05, reduction='none')
             per_au_loss = 100 * per_au_loss.mean(dim=0)  
-            weighted_au_loss =  per_au_loss * self.lambda_au
+            weighted_au_loss = per_au_loss * self.lambda_au
             loss_G_AU = self.opt.lambda_au_factor * weighted_au_loss.sum() / (self.lambda_au.sum() + 1e-8)
             
             loss_vel, loss_corr = torch.zeros_like(per_au_loss), torch.zeros_like(per_au_loss)
@@ -404,16 +401,12 @@ class fsModel(BaseModel):
                 au_fake_next = self.netAU(img_fake_next_forAU)[:, :self.numAU]
                 loss_vel, loss_corr = self.temporal_loss(au_fake, au_fake_next, au_real, au_real_next)
 
-                # velocity of au
                 loss_vel = 100 * loss_vel
                 weighted_loss_vel = self.lambda_au * loss_vel
                 loss_G_vel = (self.opt.lambda_vel_factor) * weighted_loss_vel.sum() / (self.lambda_au.sum() + 1e-8)
 
-                # correlation of au velocities
-                # loss_corr = 100 * loss_corr
                 weighted_loss_corr = self.lambda_au * loss_corr
                 loss_G_corr = (self.opt.lambda_corr_factor) * weighted_loss_corr.sum() / (self.lambda_au.sum() + 1e-8)
-
 
             # 3. feature matching loss
             fea1_fake = self.netD1.forward(img_fake)
@@ -423,6 +416,7 @@ class fsModel(BaseModel):
             fea2_real = self.netD2.forward(img_att_downsample)
             pred_real = [fea1_real, fea2_real]
             fea_real = [fea1_real, fea2_real]
+            loss_G_GAN_Feat = 0.0
             n_layers_D = 4
             num_D = 2
             if not self.opt.no_ganFeat_loss:
@@ -431,29 +425,24 @@ class fsModel(BaseModel):
                 for i in range(num_D):
                     for j in range(0, len(fea_fake[i]) - 1):
                         loss_G_GAN_Feat += D_weights * feat_weights * \
-                                        self.criterionFeat(fea_fake[i][j],
-                                                            fea_real[i][j].detach()) #* self.opt.lambda_feat
+                                        self.criterionFeat(fea_fake[i][j], fea_real[i][j].detach())
 
-             
-            # 4. G_Rec
-            loss_G_Rec = self.criterionRec(img_fake, img_att) #* self.opt.lambda_rec   
+            # 4. G_Rec & Eye Loss
+            loss_G_Rec = self.criterionRec(img_fake, img_att)
+            # loss_G_eye = F.l1_loss(eye_fake, eye_real)
 
             # 5. au binary agreement
             au_real_bin = (au_real >= self.au_threshold).float()
             au_fake_bin = (au_fake >= self.au_threshold).float()
+            pau_agreement = (au_real_bin == au_fake_bin).float().mean(dim=0)    
 
-            pau_agreement = (
-                au_real_bin == au_fake_bin
-            ).float().mean(dim=0)    
-
-
-            # خروجی‌ها را در یک دیکشنری ساختاریافته برمی‌گردانیم
             eval_results = {
                 "loss_id": loss_G_ID,
                 "loss_au": loss_G_AU,
                 "per_au_loss": per_au_loss.detach().cpu().numpy(),
                 "loss_feat": loss_G_GAN_Feat,
                 "loss_rec": loss_G_Rec,
+                # "loss_eye": loss_G_eye.detach().cpu().numpy(),
                 "pau_agreement": pau_agreement.detach().cpu().numpy(),
                 "pau_vel": loss_vel.detach().cpu().numpy(),
                 "pau_corr": loss_corr.detach().cpu().numpy(),
@@ -461,6 +450,7 @@ class fsModel(BaseModel):
                 "pau_real": au_real.detach().cpu().numpy()
             }
             return eval_results, img_fake
+
 
     def save(self, which_epoch):
         self.save_network(self.netG, 'G', which_epoch, self.gpu_ids)

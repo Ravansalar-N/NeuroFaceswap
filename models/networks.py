@@ -144,7 +144,8 @@ class GANLoss(nn.Module):
 
     def get_zero_tensor(self, input):
         if self.zero_tensor is None:
-            self.zero_tensor = self.Tensor(1).fill_(0)
+            self.zero_tensor = torch.zeros(1, device='cuda')
+            # self.zero_tensor = self.Tensor(1).fill_(0)
             self.zero_tensor.requires_grad_(False)
         return self.zero_tensor.expand_as(input)
 
