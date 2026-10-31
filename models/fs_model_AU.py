@@ -15,7 +15,8 @@ import pandas as pd
 from torch.optim import lr_scheduler
 from .pcgrad import PCGrad
 
-from .OpenGraphAU_models.ANFL import MEFARG
+# from .OpenGraphAU_models.ANFL import MEFARG     #stage1 
+from .OpenGraphAU_models.MEFL import MEFARG         #stage2
 from collections import OrderedDict
 # from OpenGraphAU_models.resnet import resnet18, resnet50, resnet101
 # from OpenGraphAU_models.graph import normalize_digraph
@@ -124,7 +125,11 @@ class fsModel(BaseModel):
         self.netD1.to(device)
         self.netD2.to(device)
 
-        self.netAU = MEFARG(num_main_classes=27, num_sub_classes=14, backbone=opt.AU_backbone, neighbor_num=4, metric='dots')
+        # self.netAU = MEFARG(num_main_classes=27, num_sub_classes=14, backbone=opt.AU_backbone, neighbor_num=4, metric='dots')
+        # self.netAU = self.load_state_dict(self.netAU, 
+        #     './OpenGraphAU_ckp/OpenGprahAU-ResNet50_first_stage.pth') 
+        self.netAU = MEFARG(num_main_classes=27, num_sub_classes=14, backbone=opt.AU_backbone)
+
         self.netAU = self.load_state_dict(self.netAU, 
             './OpenGraphAU_ckp/OpenGprahAU-ResNet50_second_stage.pth') 
         self.netAU = self.netAU.to(device)

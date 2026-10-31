@@ -157,3 +157,12 @@ test_samples/
 
 test.ipynb
 !id_imgs/ronaldo.jpg
+csv_adapter.py
+cv_scores_all
+extract_real_npy.py
+.gitignore
+.gitignore
+XGBoost_CV.py
+pd_features.py
+neutral_vs_active.py
+grad_test.py

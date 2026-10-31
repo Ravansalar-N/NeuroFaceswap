@@ -77,13 +77,16 @@ def video_AU_feature(input_root, output_root, model, app, latent_id=None, swap=T
     # print(subjects)
     for sbj in tqdm(subjects, desc='Extracting AU features'):
         sbj_path = os.path.join(input_root, sbj)
+        # print(sbj_path)
         video_list = [f for f in os.listdir(sbj_path) if f.lower().endswith((".mp4"))]
 
         for video in video_list:
             video_name = os.path.splitext(video)[0]
             video_path = os.path.join(sbj_path, video)
+            # print(video_path)
             out_npy = os.path.join(output_root, f'{video_name}.npy')
             au_arr = video_AU(video_path,  model, app, latent_id=latent_id, swap=swap)
+            # print(au_arr)
             np.save(out_npy, au_arr)
             d = au_arr[7:, :] - au_arr[:-7, :]
             var = np.var(d, axis=0)  
