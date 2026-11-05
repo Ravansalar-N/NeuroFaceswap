@@ -6,7 +6,9 @@ from XGBoost import test as xgb_test
 # from video_analysis_cache import extract_AU_features, Eval_video
 from options.train_options import TrainOptions
 
-from video_evaluation import Eval_video
+# from video_evaluation import Eval_video
+from video_evaluation_clips import Eval_video
+
 
 from pd_analysis import extract_AU_features, extract_and_save_aus
 import os
@@ -24,8 +26,8 @@ if __name__ == '__main__':
         else:
             # Eval(opt)
             # Eval_ID(opt)
-            # Eval_video(opt)
+            Eval_video(opt)
             # extract_and_save_aus(opt)
-            extract_AU_features(opt)
+            # extract_AU_features(opt)
             
         

@@ -15,7 +15,7 @@ import cv2
 import time
 import random
 import numpy as np
-
+import json
 import torch
 from torch.backends import cudnn
 
@@ -23,8 +23,10 @@ from util import util
 from util.plot import plot_batch
 
 from models.models import create_model
-from data.data_loader_Swapping import GetLoader
+# from data.data_loader_Swapping import GetLoader
+from data.data_loader_swapping_folds import GetLoader
 
+from torch.utils.data import DataLoader, Subset
 from insightface_func.face_detect_crop_single import Face_detect_crop
 
 from tqdm import tqdm
@@ -82,11 +84,42 @@ def Train(opt):
 
         optimizer_G, optimizer_D = model.optimizer_G, model.optimizer_D
 
-        train_root = os.path.join(opt.dataset,'train')
-        train_loader    = GetLoader(train_root,opt.batchSize,8,1234)
+        import json
 
-        test_root = os.path.join(opt.dataset,'test')
-        test_loader    = GetLoader(test_root,opt.batchSize,8,1234)
+
+        with open("subject_splits.json", "r") as f:
+            folds = json.load(f)
+
+        current_fold = f"fold_{opt.fold}"  # مثلاً fold_1
+        train_subjects = folds[current_fold]["train"]
+        val_subjects   = folds[current_fold]["val"]
+
+
+        train_loader = GetLoader(
+            dataset_roots=opt.dataset,
+            batch_size=opt.batchSize,
+            dataloader_workers=8,
+            random_seed=1234,
+            allowed_subjects=train_subjects,
+            shuffle=True,
+            drop_last=True
+        )
+
+        test_loader = GetLoader(
+            dataset_roots=opt.dataset,
+            batch_size=opt.batchSize,
+            dataloader_workers=8,
+            random_seed=1234,
+            allowed_subjects=val_subjects,
+            shuffle=False,
+            drop_last=False
+        )
+
+        # train_root = os.path.join(opt.dataset,'train')
+        # train_loader    = GetLoader(train_root,opt.batchSize,8,1234)
+
+        # test_root = os.path.join(opt.dataset,'test')
+        # test_loader    = GetLoader(test_root,opt.batchSize,8,1234)
 
         randindex = [i for i in range(opt.batchSize)]
         random.shuffle(randindex)
@@ -190,39 +223,39 @@ def Train(opt):
                     loss_G_t = sum(loss_list_G_t)
                     loss_D_t = loss_list_D_t[1] + loss_list_D_t[2]
                     
-            errors = {
-                    "G_Loss/train":loss_G.item(),
-                    "G_GAN/train":loss_list_G[0].item(),
-                    "G_ID/train":loss_list_G[2].item(),
-                    "G_Rec/train":loss_list_G[3].item(),
-                    "G_feat/train":loss_list_G[1].item(),
-                    "G_au/train":loss_list_G[4].item(),
-                    "G_vel/train":loss_list_G[5].item(),
-                    "G_corr/train":loss_list_G[6].item(),
-                    # "G_eye/train":loss_list_G[7].item(),
-                    "G_pau/train":loss_list_AU[0].item(),
-                    "G_pvel/train":loss_list_AU[1].item(),
-                    "G_pcorr/train":loss_list_AU[2].item(),
-                    "D_fake/train":loss_list_D[2].item(),
-                    "D_real/train":loss_list_D[1].item(),
-                    "D_loss/train":loss_D.item(),
-                    "G_Loss/test":loss_G_t.item(),
-                    "G_GAN/test":loss_list_G_t[0].item(),
-                    "G_ID/test":loss_list_G_t[2].item(),
-                    "G_Rec/test":loss_list_G_t[3].item(),
-                    "G_feat/test":loss_list_G_t[1].item(),
-                    "G_au/test":loss_list_G_t[4].item(),
-                    "G_vel/test":loss_list_G_t[5].item(),
-                    "G_corr/test":loss_list_G_t[6].item(),
-                    # "G_eye/test":loss_list_G_t[7].item(),
-                    "G_pau/test":loss_list_AU_t[0].item(),
-                    "G_pvel/test":loss_list_AU_t[1].item(),
-                    "G_pcorr/test":loss_list_AU_t[2].item(),
-                    "D_fake/test":loss_list_D_t[2].item(),
-                    "D_real/test":loss_list_D_t[1].item(),
-                    "D_loss/test":loss_D_t.item()
-                }
-            mlflow.log_metrics(errors, step=step)
+                errors = {
+                        "G_Loss/train":loss_G.item(),
+                        "G_GAN/train":loss_list_G[0].item(),
+                        "G_ID/train":loss_list_G[2].item(),
+                        "G_Rec/train":loss_list_G[3].item(),
+                        "G_feat/train":loss_list_G[1].item(),
+                        "G_au/train":loss_list_G[4].item(),
+                        "G_vel/train":loss_list_G[5].item(),
+                        "G_corr/train":loss_list_G[6].item(),
+                        # "G_eye/train":loss_list_G[7].item(),
+                        "G_pau/train":loss_list_AU[0].item(),
+                        "G_pvel/train":loss_list_AU[1].item(),
+                        "G_pcorr/train":loss_list_AU[2].item(),
+                        "D_fake/train":loss_list_D[2].item(),
+                        "D_real/train":loss_list_D[1].item(),
+                        "D_loss/train":loss_D.item(),
+                        "G_Loss/test":loss_G_t.item(),
+                        "G_GAN/test":loss_list_G_t[0].item(),
+                        "G_ID/test":loss_list_G_t[2].item(),
+                        "G_Rec/test":loss_list_G_t[3].item(),
+                        "G_feat/test":loss_list_G_t[1].item(),
+                        "G_au/test":loss_list_G_t[4].item(),
+                        "G_vel/test":loss_list_G_t[5].item(),
+                        "G_corr/test":loss_list_G_t[6].item(),
+                        # "G_eye/test":loss_list_G_t[7].item(),
+                        "G_pau/test":loss_list_AU_t[0].item(),
+                        "G_pvel/test":loss_list_AU_t[1].item(),
+                        "G_pcorr/test":loss_list_AU_t[2].item(),
+                        "D_fake/test":loss_list_D_t[2].item(),
+                        "D_real/test":loss_list_D_t[1].item(),
+                        "D_loss/test":loss_D_t.item()
+                    }
+                mlflow.log_metrics(errors, step=step)
             
             # Print out log info and grad metrics
             if (step + 1) % opt.log_frep == 0:

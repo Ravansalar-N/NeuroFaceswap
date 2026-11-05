@@ -71,7 +71,7 @@ def index_npy(d):
     out = {}
     for r, _, fs in os.walk(d):
         for x in fs:
-            if x.endswith('.npy'): out[os.path.splitext(x)[0]] = os.path.join(r, x)
+            if x.endswith('.npy') and not x.endswith('_id.npy'): out[os.path.splitext(x)[0]] = os.path.join(r, x)
     return out
 
 def build_table(npy_dir, mask_dir=None, **kw):

@@ -145,7 +145,7 @@ docs/ppt/
 *.npy
 *.rar
 *.txt
-
+*.json
 *.pth
 *.onnx
 wandb/
@@ -166,3 +166,15 @@ XGBoost_CV.py
 pd_features.py
 neutral_vs_active.py
 grad_test.py
+extra_tests.py
+id_extract.py
+pd_analysis.py
+video_evaluation.py
+.gitignore
+pd_analysis.py
+pd_analysis.py
+readme_draft.md
+video_evaluation.py
+pd_analysis.py
+video_evaluation.py
+pd_analysis.py

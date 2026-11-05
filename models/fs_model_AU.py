@@ -184,13 +184,16 @@ class fsModel(BaseModel):
                 self.scheduler_G = lr_scheduler.StepLR(self.base_optimizer, step_size=opt.niter_decay, gamma=0.1)
             else:
                 self.optimizer_G = torch.optim.Adam(params, lr=opt.lr, betas=(opt.beta1, 0.999))   
-                self.scheduler_G = lr_scheduler.StepLR(self.optimizer_G, step_size=opt.niter_decay, gamma=0.1)
+                # self.scheduler_G = lr_scheduler.StepLR(self.optimizer_G, step_size=opt.niter_decay, gamma=0.1)
+                self.scheduler_G = lr_scheduler.CosineAnnealingLR(self.optimizer_G, T_max=opt.total_step, eta_min=1e-6)
 
 
             # optimizer D
             params = list(self.netD1.parameters()) + list(self.netD2.parameters())
             self.optimizer_D = torch.optim.Adam(params, lr=opt.lr*0.1, betas=(opt.beta1, 0.999))
-            self.scheduler_D = lr_scheduler.StepLR(self.optimizer_D, step_size=opt.niter_decay, gamma=0.1)
+            # self.scheduler_D = lr_scheduler.StepLR(self.optimizer_D, step_size=opt.niter_decay, gamma=0.1)
+            self.scheduler_D = lr_scheduler.CosineAnnealingLR(self.optimizer_D, T_max=opt.total_step, eta_min=1e-6)
+
 
     def load_state_dict(self, model, path):
         checkpoints = torch.load(path,map_location=torch.device('cpu'), weights_only=False)
@@ -386,6 +389,14 @@ class fsModel(BaseModel):
             latent_fake = F.normalize(latent_fake, p=2, dim=1)
             loss_G_ID = (1 - torch.mean(self.cosin_metric(latent_fake, latent_id)))
 
+
+            # deid score
+            img_att_down = F.interpolate(img_att, size=(112, 112))
+            img_att_down = self.spNorm(img_att_down)
+            latent_att = self.netArc(img_att_down)
+            latent_att = F.normalize(latent_att, p=2, dim=1)
+            # ID_sim = torch.mean(self.cosin_metric(latent_fake, latent_att))
+
             # 2. AU Loss
             img_att_forAU = self.spNorm(img_att)
             img_fake_forAU = self.spNorm(img_fake)
@@ -452,7 +463,9 @@ class fsModel(BaseModel):
                 "pau_vel": loss_vel.detach().cpu().numpy(),
                 "pau_corr": loss_corr.detach().cpu().numpy(),
                 "pau_fake": au_fake.detach().cpu().numpy(),
-                "pau_real": au_real.detach().cpu().numpy()
+                "pau_real": au_real.detach().cpu().numpy(),
+                "id_fake":latent_fake.detach.cpu().numpy(),
+                "id_real":latent_att.detach.cpu().numpy()
             }
             return eval_results, img_fake
 

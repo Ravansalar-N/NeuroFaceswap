@@ -19,6 +19,8 @@ class TrainOptions(BaseOptions):
         self.parser.add_argument("--log_frep", type=int, default=20, help='frequence for printing log information')
         self.parser.add_argument("--sample_freq", type=int, default=50, help='frequence for eval sampling')
         self.parser.add_argument("--test_freq", type=int, default=50, help='frequence for testing on one image ')
+        self.parser.add_argument("--fold", type=int, default=1, help='fold number')
+
 
         self.parser.add_argument("--model_freq", type=int, default=50, help='frequence for saving the model')
         self.parser.add_argument("--eval_freq", type=int, default=1, help='frequence for evaluating the model')
@@ -31,6 +33,8 @@ class TrainOptions(BaseOptions):
         # for training
         self.parser.add_argument('--expr_name', type=str, default='finetune', help='name of the experiment. It decides where to store  models')
         self.parser.add_argument('--run_name', type=str, default='finetune', help='name of the MLflow run.')
+        self.parser.add_argument('--clip_dir', type=str, default='video_sampls/fold1', help='evaluation clips dir.')
+
         self.parser.add_argument('--continue_train', action='store_true', help='continue training: load the latest model')
         self.parser.add_argument('--load_pretrain', type=str, default='./checkpoints/finetune', help='load the pretrained model from the specified location')
         self.parser.add_argument('--which_epoch', type=str, default='latest', help='which epoch to load? set to latest to use latest cached model')
@@ -62,7 +66,7 @@ class TrainOptions(BaseOptions):
         # self.parser.add_argument('--beta_xgb', type=float, default=0.5)
 
         self.parser.add_argument('--pcgrad', action='store_true', help='if specified, uses pcgrad for optimization')
-
+        self.parser.add_argument('--save_video', action='store_true', help='if specified, saves swapped videos in evaluation')
         self.parser.add_argument('--pd_analysis', action='store_true', help='if specified, extracts AU features from videos')
         self.parser.add_argument('--pd_analysis_for_swap', action='store_true', help='if specified, extracts AU features from swaped videos')
 

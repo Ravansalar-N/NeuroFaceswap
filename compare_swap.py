@@ -22,16 +22,20 @@ from sklearn.metrics import roc_auc_score
 warnings.filterwarnings("ignore")
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--train", required=True); ap.add_argument("--real", required=True)
+ap.add_argument("--train", nargs="+", required=True); ap.add_argument("--real", required=True)
 ap.add_argument("--swap", nargs="+", required=True)
 ap.add_argument("--fams", default="lvl,std,amp,vel,act,var7")
 ap.add_argument("--C", type=float, default=0.1); ap.add_argument("--B", type=int, default=500)
+ap.add_argument("--dump", default=None, help="csv path: per-subject scores for aggregation")
+ap.add_argument("--contrib", default=None, help="csv path: per-feature decomposition of score_bias")
 ap.add_argument("--no_task_norm", action="store_true"); ap.add_argument("--out", default="compare_swap_summary.csv")
 a = ap.parse_args()
 KEY, SUB, TASK = "name", "subject_id", "task"
 rg = np.random.RandomState(0)
 
-train = pd.read_csv(a.train); real = pd.read_csv(a.real)
+train = pd.concat([pd.read_csv(p) for p in a.train], ignore_index=True)
+assert not train[KEY].duplicated().any(), "duplicate video names in --train"
+real = pd.read_csv(a.real)
 swaps = [pd.read_csv(p) for p in a.swap]
 # keep only videos present in real and in all swaps
 names = set(real[KEY])
@@ -73,7 +77,7 @@ def icc_cols(R, S):               # vectorised ICC(2,1) per column, mean over co
 def sp(x, y): return spearmanr(x, y)[0]
 def auc(y, s): return roc_auc_score(y, s) if len(set(y)) == 2 else np.nan
 
-res, point_rows = {}, []
+res, point_rows, dump_rows, contrib_rows = {}, [], [], []
 for f in a.fams.split(","):
     F = [c for c in fcols(train, f) if train[c].std() > 1e-8 and real[c].std() > 1e-8]
     nn = sum(df[c].isna().sum() for df in [train, real] + swaps for c in fcols(train, f))
@@ -85,6 +89,11 @@ for f in a.fams.split(","):
     clf = make_pipeline(StandardScaler(), LogisticRegression(C=a.C, max_iter=5000)).fit(sm[F].values, sm["label"].values)
     Zs = [zscore(s, F) for s in swaps]
     sr = clf.decision_function(Zr); sss = [clf.decision_function(z) for z in Zs]
+    if a.contrib:   # score is linear: score_bias = sum_j w_eff_j * mean(Zswap_j - Zreal_j)
+        w_eff = clf[-1].coef_[0] / clf[0].scale_
+        dlt = np.mean([(Z - Zr).mean(0) for Z in Zs], 0)
+        for j, c in enumerate(F):
+            contrib_rows.append({"fam": f, "feature": c, "w_eff": w_eff[j], "mean_delta_sd": dlt[j], "contrib": w_eff[j]*dlt[j]})
     subj = real[SUB].values; lab = real["label"].values; us = np.unique(subj)
     subj_lab = {u: lab[subj == u][0] for u in us}
     idx_by = {u: np.where(subj == u)[0] for u in us}
@@ -103,6 +112,13 @@ for f in a.fams.split(","):
         return {k: np.mean(v) for k, v in o.items()}
 
     pt = metrics(us)
+    if a.dump:
+        for u in us:
+            ii = idx_by[u]
+            dump_rows.append({"fam": f, "subject": u, "label": subj_lab[u], "n_vid": len(ii),
+                "real": sr[ii].mean(), "swap": np.mean([ss[ii].mean() for ss in sss]),
+                "score_bias": np.mean([np.mean(ss[ii]-sr[ii]) for ss in sss]),
+                "feat_bias": np.mean([np.mean(Z[ii]-Zr[ii]) for Z in Zs])})
     bs = pd.DataFrame([metrics(rg.choice(us, len(us))) for _ in range(a.B)])
     lo, hi = bs.quantile(.025), bs.quantile(.975)
     # floors
@@ -126,6 +142,13 @@ for f in a.fams.split(","):
     for k, v in pt.items(): row[k] = f"{v:.3f} [{lo[k]:.2f},{hi[k]:.2f}]"
     row.update({k: round(v, 3) for k, v in fl.items()}); point_rows.append(row)
 
+if a.contrib:
+    C = pd.DataFrame(contrib_rows); C.to_csv(a.contrib, index=False)
+    for f, g in C.groupby("fam"):
+        tot = g["contrib"].sum(); g = g.reindex(g["contrib"].abs().sort_values(ascending=False).index)
+        print(f"\n[{f}] total score_bias (sum of contrib) = {tot:.3f}; top 8 features")
+        print(g.head(8).round(3).to_string(index=False))
+if a.dump: pd.DataFrame(dump_rows).to_csv(a.dump, index=False)
 R = pd.DataFrame(point_rows).set_index("fam"); R.to_csv(a.out)
 pd.set_option("display.width", 250); pd.set_option("display.max_columns", 50)
 print("\nSWAP vs REAL (mean over seeds, 95% cluster-bootstrap CI over subjects)")
