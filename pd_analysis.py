@@ -21,21 +21,28 @@ def _totensor(array):
 
 def process_batch(frames, au_list, swap_model, latent_id=None, swap=False):
     # تبدیل لیست فریم‌ها به یک تنسور واحد و انتقال به GPU
-    batch_tensor = torch.stack(frames).cuda() # Shape: (B, 3, H, W)
+    batch_tensor = torch.stack(frames).cuda() # Shape: (B, 3, H, W)  ; (0,1)
     
 
     with torch.no_grad():
         if swap:
             # تکرار latent_id به تعداد Batch
             latent_batch = latent_id.repeat(batch_tensor.size(0), 1)
-            batch_tensor = (batch_tensor * 2.0) - 1.0
-            fake_tensor = swap_model.netG(batch_tensor, latent_batch)
-            frame_for_AU = swap_model.spNorm(fake_tensor)
-        else:
-            frame_for_AU = swap_model.spNorm(batch_tensor)
-
+            batch_tensor = (batch_tensor * 2.0) - 1.0   #(-1,1)
+            batch_tensor = swap_model.netG(batch_tensor, latent_batch)   #(0,1)
+        
+        frame_for_AU = swap_model.spNorm(batch_tensor)
         au_vectors = swap_model.netAU(frame_for_AU)[:, :25]
         au_list.append(au_vectors.cpu().numpy())
+
+        # batch_down = F.interpolate(batch_tensor, size=(112, 112))
+        # batch_down = swap_model.spNorm(batch_down)
+        # latent_out = swap_model.netArc(batch_down)
+        # latent_out = F.normalize(latent_out, p=2, dim=1)
+
+        # id_list.append(latent_out.cpu().numpy())
+
+        
 
 def video_AU(video_path, swap_model, detect_model, latent_id=None, batch_size=32, crop_size=224, swap=True):
     video = cv2.VideoCapture(video_path)
@@ -85,9 +92,14 @@ def video_AU_feature(input_root, output_root, model, app, latent_id=None, swap=T
             video_path = os.path.join(sbj_path, video)
             # print(video_path)
             out_npy = os.path.join(output_root, f'{video_name}.npy')
-            au_arr = video_AU(video_path,  model, app, latent_id=latent_id, swap=swap)
+            # id_npy = os.path.join(output_root, f'{video_name}_id.npy')
+            if not os.path.exists(out_npy):
+                au_arr = video_AU(video_path,  model, app, latent_id=latent_id, swap=swap)
+                np.save(out_npy, au_arr)
+            else:
+                au_arr = np.load(out_npy)
             # print(au_arr)
-            np.save(out_npy, au_arr)
+            # np.save(out_npy, au_arr)
             d = au_arr[7:, :] - au_arr[:-7, :]
             var = np.var(d, axis=0)  
             label = video_name.split('-')[0]
@@ -95,7 +107,7 @@ def video_AU_feature(input_root, output_root, model, app, latent_id=None, swap=T
                 'name': video_name,
                 'label': label_dict[label]
             }
-
+            tqdm.write(f"processing {video_name} .")
             for i, v in enumerate(var):
                 row[f'AU_var_{i}'] = float(v)
 

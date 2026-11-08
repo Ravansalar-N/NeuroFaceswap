@@ -124,7 +124,7 @@ done
 ```
 To aggregate results of folds run:
 ```bash
-python aggregate_folds.py dump_fold5.csv dump_fold1.csv dump_fold2.csv dump_fold3.csv dump_fold4.csv
+python aggregate_folds.py -i dump_fold1.csv dump_fold2.csv dump_fold3.csv dump_fold4.csv dump_fold5.csv -o aggregate_summary.csv
 ```
 To see which feature degraded in base model, run `feature_degradation.py`. (Change it according to your need. It was made and ran by AI)
 

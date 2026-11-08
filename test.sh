@@ -54,21 +54,21 @@ for i in 1 2 3 4 5; do
         --log_frep 50 \
         --total_step 200 \
         --fold $i \
-        --run_name f1_wall_fold$i \
+        --run_name f1_wfold_fold$i \
         --out_root ./output/test_samples \
         --load_lambda_au \
-        --lambda_au_path ./output/xgboost/au_weights_all_1.npy
+        --lambda_au_path ./output/xgb_folds/au_weights_fold${i}.npy
 
     python main.py \
         --phase test \
-        --load_pretrain ./checkpoints/finetune/f1_wall_fold$i \
-        --run_name f1_wall_fold$i \
+        --load_pretrain ./checkpoints/finetune/f1_wfold_fold$i \
+        --run_name f1_wfold_fold$i \
         --out_root ./output/test_samples \
         --clip_dir video_samples/fold$i \
         --which_epoch 200
     
-    python pd_features_active.py --npy_dir output/test_samples/f1_wall_fold$i \
-        --out_csv output/test_samples/f1_wall_fold${i}/swap_features_act.csv \
+    python pd_features_active.py --npy_dir output/test_samples/f1_wfold_fold$i \
+        --out_csv output/test_samples/f1_wfold_fold${i}/swap_features_act.csv \
         --mask_dir video_samples/fold$i
 
 done
@@ -80,15 +80,32 @@ for i in 1 2 3 4 5; do
   done
   python compare_swap.py --train $T \
      --real video_samples/fold${i}/fold_features_act.csv \
-     --swap output/test_samples/base_fold${i}/swap_features_act.csv \
-     --fams lvl,alvl,std,astd,amp,aamp,act,aact \
-     --dump dump_fold${i}.csv \
-     --contrib contrib_fold${i}.csv
+     --swap output/test_samples/f1_v3_wall_fold${i}/swap_features_act.csv \
+     --fams lvl,alvl,std,astd,amp,aamp,act,aact,var7,avar7,vel,avel \
+     --dump results/dump_f1v3wall_fold${i}.csv \
+     --contrib results/contrib_f1v3wall_fold${i}.csv \
+     --out results/summary_f1v3wall_fold${i}.csv
 done
-python aggregate_folds.py dump_fold5.csv dump_fold1.csv dump_fold2.csv dump_fold3.csv dump_fold4.csv
+# lvl,alvl,std,astd,amp,aamp,act,aact,
+python aggregate_folds.py \
+    -i results/dump_f1v3wall_fold1.csv \
+        results/dump_f1v3wall_fold2.csv \
+        results/dump_f1v3wall_fold3.csv \
+        results/dump_f1v3wall_fold4.csv \
+        results/dump_f1v3wall_fold5.csv \
+    -o results/aggregate_f1v3wall.csv
 
 # python neutral_vs_active.py --real ../UT_data/test --swap output/aus/au0_w_s1 --thr 0.003
 #output/test_samples/base_s2/swap_features_act.csv output/test_samples/base_s3/swap_features_act.csv \
+
+python compare_models_stat.py \
+    --models f1_wall f1_v3_wall \
+    --dump-models f1 f1v3wall \
+    --num-folds 4 \
+    --out-dir results/model_comparison/f1_vs_f1v3wall \
+    --output f1_vs_f1v3wall.csv \
+    --identity-threshold 0.5 --identity-ni-margin 0.1
+
 python XGBoost_CV.py \
     --out_dir output/xgboost \
     --train_root ../UT_data/train \
@@ -141,3 +158,13 @@ done
 python make_clips.py --root_video ../UT_data --folds folds.csv --k 100 --out_root video_samples
 
 python video_evaluation_clips.py --clip_dir video_samples/fold0 ...
+
+python XGBoost_folds.py \
+  --clips video_samples/fold1/fold_features_act.csv \
+        video_samples/fold2/fold_features_act.csv \
+        video_samples/fold3/fold_features_act.csv \
+        video_samples/fold4/fold_features_act.csv \
+        video_samples/fold5/fold_features_act.csv \
+  --folds folds.csv \
+  --fams lvl,std,amp,var7,vel,act \
+  --out_dir output/xgb_folds
