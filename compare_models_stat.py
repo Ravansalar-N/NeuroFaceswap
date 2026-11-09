@@ -30,26 +30,26 @@ def get_features(root, folds, models):
             for fold in folds}
     for fold in folds:
         original = real[fold]
-        base, f1 = [read_features(root / f'output/test_samples/{model}_fold{fold}/swap_features_act.csv')
+        model0, model1 = [read_features(root / f'output/test_samples/{model}_fold{fold}/swap_features_act.csv')
                     for model in models]
-        names = original.index.intersection(base.index).intersection(f1.index)
-        coverage.append(dict(fold=fold, real=len(original), base=len(base), f1=len(f1), paired=len(names)))
+        names = original.index.intersection(model0.index).intersection(model1.index)
+        coverage.append(dict(fold=fold, real=len(original), paired=len(names), **{models[0]: len(model0), models[1]: len(model1)}))
         if names.empty:
             raise ValueError(f'fold {fold}: no paired videos')
-        original, base, f1 = (frame.loc[names] for frame in (original, base, f1))
-        for frame in (base, f1):
+        original, model0, model1 = (frame.loc[names] for frame in (original, model0, model1))
+        for frame in (model0, model1):
             for column in ('subject_id', 'label', 'task'):
                 if not original[column].equals(frame[column]):
                     raise ValueError(f'fold {fold}: inconsistent {column}')
         train = pd.concat([real[other] for other in folds if other != fold])
         for family in FAMILIES:
             columns = [col for col in train if col.startswith(f'AU_{family}_')
-                       and col in original and col in base and col in f1]
+                       and col in original and col in model0 and col in model1]
             sd = train[columns].std(ddof=1)
             columns = sd.index[np.isfinite(sd) & (sd > 1e-8)].tolist()
             if not columns:
                 continue
-            arrays = [frame[columns].to_numpy(dtype=float) for frame in (original, base, f1)]
+            arrays = [frame[columns].to_numpy(dtype=float) for frame in (original, model0, model1)]
             valid = np.logical_and.reduce([np.isfinite(array) for array in arrays])
             for idx, name in enumerate(names):
                 mask = valid[idx]
@@ -61,7 +61,7 @@ def get_features(root, folds, models):
                 subject = original.iloc[idx].subject_id
                 label = int(original.iloc[idx].label)
                 data.append(dict(fold=fold, subject=subject, label=label, family=family,
-                                 video=name, base=error[0], f1=error[1]))
+                                 video=name, **{models[0]: error[0], models[1]: error[1]}))
                 if label == 1:
                     for col_idx in np.flatnonzero(mask):
                         suffix = columns[col_idx].rsplit('_', 1)[-1]
@@ -69,8 +69,8 @@ def get_features(root, folds, models):
                             continue
                         au_data.append(dict(fold=fold, subject=subject, label=label,
                                             family=family, video=name, au_index=int(suffix),
-                                            base=abs(arrays[1][idx, col_idx] - arrays[0][idx, col_idx]) / sd[columns[col_idx]],
-                                            f1=abs(arrays[2][idx, col_idx] - arrays[0][idx, col_idx]) / sd[columns[col_idx]]))
+                                            **{models[0]: abs(arrays[1][idx, col_idx] - arrays[0][idx, col_idx]) / sd[columns[col_idx]],
+                                               models[1]: abs(arrays[2][idx, col_idx] - arrays[0][idx, col_idx]) / sd[columns[col_idx]]}))
     return pd.DataFrame(data), pd.DataFrame(au_data), coverage
 
 
@@ -82,9 +82,9 @@ def get_identity(root, folds, models, identity_threshold=None):
                        root / f'output/test_samples/{models[1]}_fold{fold}']
         files = [{path.name: path for path in directory.glob('*_id.npy')} for directory in directories]
         common = sorted(set(files[0]) & set(files[1]) & set(files[2]))
-        counts = dict(fold=fold, real=len(files[0]), base=len(files[1]), f1=len(files[2]),
-                      paired=len(common), used=0, invalid_or_unaligned=0, valid_frames=0,
-                      template_eligible=0)
+        counts = dict(fold=fold, real=len(files[0]), paired=len(common), used=0,
+                      invalid_or_unaligned=0, valid_frames=0, template_eligible=0,
+                      **{models[0]: len(files[1]), models[1]: len(files[2])})
         real_means = {}
         for real_name, path in files[0].items():
             embeddings = np.load(path)
@@ -101,21 +101,21 @@ def get_identity(root, folds, models, identity_threshold=None):
                 counts['invalid_or_unaligned'] += 1
                 continue
             indices = [np.load(path) for path in manifests]
-            real, base, f1 = [np.load(group[name]) for group in files]
-            if (real.ndim != 2 or base.shape != real.shape or f1.shape != real.shape or
+            real, model0, model1 = [np.load(group[name]) for group in files]
+            if (real.ndim != 2 or model0.shape != real.shape or model1.shape != real.shape or
                     not np.array_equal(indices[0], indices[1]) or
                     not np.array_equal(indices[0], np.arange(len(real)))):
                 counts['invalid_or_unaligned'] += 1
                 continue
             valid = np.logical_and.reduce([np.isfinite(array).all(axis=1) &
                                            (np.linalg.norm(array, axis=1) > 1e-8)
-                                           for array in (real, base, f1)])
+                                           for array in (real, model0, model1)])
             if not valid.any():
                 counts['invalid_or_unaligned'] += 1
                 continue
             real = real[valid]
             distances, rejection_rates = [], []
-            for swap in (base[valid], f1[valid]):
+            for swap in (model0[valid], model1[valid]):
                 cosine = np.sum(real * swap, axis=1) / (np.linalg.norm(real, axis=1) * np.linalg.norm(swap, axis=1))
                 distances.append(np.mean(1 - cosine))
                 rejection_rates.append(np.mean(cosine < identity_threshold)
@@ -131,46 +131,50 @@ def get_identity(root, folds, models, identity_threshold=None):
                 template_norm = np.linalg.norm(template)
                 if np.isfinite(template_norm) and template_norm > 1e-8:
                     template = template / template_norm
-                    for index, array in enumerate((real, base[valid], f1[valid])):
+                    for index, array in enumerate((real, model0[valid], model1[valid])):
                         norms = np.linalg.norm(array, axis=1)
                         template_distances[index] = np.mean(1 - (array @ template) / norms)
                     counts['template_eligible'] += 1
             data.append(dict(fold=fold, subject=subject, label=int(subject.startswith('PD-')),
-                             video=stem, base=distances[0], f1=distances[1],
-                             template_real=template_distances[0], template_base=template_distances[1],
-                             template_f1=template_distances[2], rejection_base=rejection_rates[0],
-                             rejection_f1=rejection_rates[1],
-                             valid_frames=int(valid.sum()), total_frames=len(valid)))
+                             video=stem, template_real=template_distances[0],
+                             valid_frames=int(valid.sum()), total_frames=len(valid),
+                             **{models[0]: distances[0], models[1]: distances[1],
+                                f'template_{models[0]}': template_distances[1],
+                                f'template_{models[1]}': template_distances[2],
+                                f'rejection_{models[0]}': rejection_rates[0],
+                                f'rejection_{models[1]}': rejection_rates[1]}))
             counts['used'] += 1
             counts['valid_frames'] += int(valid.sum())
         coverage.append(counts)
     return pd.DataFrame(data), coverage
 
 
-def get_scores(root, folds, dump_models):
+def get_scores(root, folds, dump_models, models):
     rows = []
     for fold in folds:
-        base, f1 = [pd.read_csv(root / f'results/dump_{model}_fold{fold}.csv')
+        model0, model1 = [pd.read_csv(root / f'results/dump_{model}_fold{fold}.csv')
                     for model in dump_models]
-        merged = base.merge(f1, on=['fam', 'subject'], how='outer', validate='one_to_one',
-                            suffixes=('_base', '_f1'), indicator=True)
+        merged = model0.merge(model1, on=['fam', 'subject'], how='outer', validate='one_to_one',
+                            suffixes=('_first', '_second'), indicator=True)
         if ((merged['_merge'] != 'both').any() or
-                not (merged.label_base == merged.label_f1).all() or
-                not np.allclose(merged.real_base, merged.real_f1)):
+                not (merged.label_first == merged.label_second).all() or
+                not np.allclose(merged.real_first, merged.real_second)):
             raise ValueError(f'fold {fold}: dump subjects, labels or real scores disagree')
+        merged = merged.rename(columns={'label_first': 'label',
+                                        'swap_first': models[0], 'swap_second': models[1]})
         merged['fold'] = fold
         rows.append(merged)
     return pd.concat(rows, ignore_index=True)
 
 
-def subject_means(frame):
-    return frame.groupby(['fold', 'subject', 'label'], as_index=False)[['base', 'f1']].mean()
+def subject_means(frame, models):
+    return frame.groupby(['fold', 'subject', 'label'], as_index=False)[[models[0], models[1]]].mean()
 
 
-def mean_stats(frame, iterations, rng):
+def mean_stats(frame, iterations, rng, models):
     points, boot, permutation = [], [], []
     for _, fold in frame.groupby('fold', sort=True):
-        strata = [group[['base', 'f1']].to_numpy() for _, group in fold.groupby('label')]
+        strata = [group[[models[0], models[1]]].to_numpy() for _, group in fold.groupby('label')]
         values = np.vstack(strata)
         points.append(values.mean(axis=0))
         sample = np.concatenate([group[rng.integers(len(group), size=(iterations, len(group)))]
@@ -178,17 +182,17 @@ def mean_stats(frame, iterations, rng):
         boot.append(sample.mean(axis=1))
         diff = values[:, 1] - values[:, 0]
         permutation.append((rng.choice([-1, 1], size=(iterations, len(diff))) * diff).mean(axis=1))
-    return summarize(frame, points, boot, permutation, iterations)
+    return summarize(frame, points, boot, permutation, iterations, models)
 
 
 
 def identity_assessment(identity, models, iterations, rng, threshold, margin):
     rows = []
     for cohort, subset in [('all', identity), ('PD', identity[identity.label == 1])]:
-        subjects = subject_means(subset)
+        subjects = subject_means(subset, models)
         groups = []
         for _, fold in subjects.groupby('fold', sort=True):
-            strata = [group[['base', 'f1']].to_numpy() for _, group in fold.groupby('label')]
+            strata = [group[[models[0], models[1]]].to_numpy() for _, group in fold.groupby('label')]
             groups.append(strata)
         point, samples = [], []
         for strata in groups:
@@ -206,13 +210,13 @@ def identity_assessment(identity, models, iterations, rng, threshold, margin):
                              ci_low=lo, ci_high=hi, threshold=np.nan, margin=np.nan,
                              ni_lower_bound=np.nan, noninferior=None))
         if threshold is not None:
-            rate_data = subset[['fold', 'subject', 'label', 'rejection_base', 'rejection_f1']].rename(
-                columns={'rejection_base': 'base', 'rejection_f1': 'f1'})
-            rates = subject_means(rate_data)
+            rate_data = subset[['fold', 'subject', 'label', f'rejection_{models[0]}', f'rejection_{models[1]}']].rename(
+                columns={f'rejection_{models[0]}': f'{models[0]}', f'rejection_{models[1]}': f'{models[1]}'})
+            rates = subject_means(rate_data, models)
             for index, model in enumerate(models):
                 folds = []
                 for _, fold in rates.groupby('fold', sort=True):
-                    strata = [group[['base', 'f1']].to_numpy() for _, group in fold.groupby('label')]
+                    strata = [group[[f'{models[0]}', f'{models[1]}']].to_numpy() for _, group in fold.groupby('label')]
                     sample = np.concatenate([group[rng.integers(len(group), size=(iterations, len(group)))]
                                              for group in strata], axis=1)
                     folds.append((np.vstack(strata).mean(axis=0), sample.mean(axis=1)))
@@ -239,11 +243,11 @@ def auc(positive, negative):
     return ((comparison > 0) + 0.5 * (comparison == 0)).mean(axis=(1, 2))
 
 
-def auc_stats(frame, iterations, rng):
+def auc_stats(frame, iterations, rng, models):
     points, boot, permutation = [], [], []
     for _, fold in frame.groupby('fold', sort=True):
-        pos = fold.loc[fold.label_base == 1, ['swap_base', 'swap_f1']].to_numpy()
-        neg = fold.loc[fold.label_base == 0, ['swap_base', 'swap_f1']].to_numpy()
+        pos = fold.loc[fold.label == 1, models].to_numpy()
+        neg = fold.loc[fold.label == 0, models].to_numpy()
         if not len(pos) or not len(neg):
             raise ValueError('each fold must have PD and HC subjects for AUC')
         def calc(positive, negative):
@@ -259,18 +263,19 @@ def auc_stats(frame, iterations, rng):
             array[switch] = array[switch][:, ::-1]
         trial = calc(pp, nn)
         permutation.append(trial[:, 1] - trial[:, 0])
-    return summarize(frame, points, boot, permutation, iterations)
+    return summarize(frame, points, boot, permutation, iterations, models)
 
 
-def summarize(frame, points, boot, permutation, iterations):
+def summarize(frame, points, boot, permutation, iterations, models):
     point = np.mean(points, axis=0)
     samples = np.mean(boot, axis=0)
     difference = point[1] - point[0]
     low, high = np.quantile(samples[:, 1] - samples[:, 0], [0.025, 0.975])
     null = np.mean(permutation, axis=0)
     p_value = (1 + np.sum(np.abs(null) >= abs(difference))) / (iterations + 1)
-    return dict(n_subjects=len(frame), n_folds=len(points), base=point[0], f1=point[1],
-                difference=difference, ci_low=low, ci_high=high, p_value=p_value)
+    return dict(n_subjects=len(frame), n_folds=len(points),
+                difference=difference, ci_low=low, ci_high=high, p_value=p_value,
+                **{models[0]: point[0], models[1]: point[1]})
 
 
 def add_fdr(results):
@@ -330,10 +335,13 @@ def main():
     reserved = {'domain', 'family', 'cohort', 'n_subjects', 'n_folds', 'difference',
                 'ci_low', 'ci_high', 'p_value', 'p_fdr_bh', 'fold', 'subject',
                 'label', 'video', 'valid_frames', 'total_frames', 'template_real',
-                'template_base', 'template_f1', 'rejection_base', 'rejection_f1',
-                'au_index', 'au_name', 'n_videos', 'n_families'}
+                f'template_{args.models[0]}', f'template_{args.models[1]}', f'rejection_{args.models[0]}', f'rejection_{args.models[1]}',
+                'au_index', 'au_name', 'n_videos', 'n_families', 'real', 'paired', 'used',
+                'invalid_or_unaligned', 'template_eligible', 'valid_frames', 'model', 'metric', 'estimate'}
     if any(name in reserved for name in args.models):
         parser.error('model names must not conflict with output column names')
+    if len(set(args.dump_models)) != 2:
+        parser.error('--dump-models must name two different dump prefixes')
     for name in args.models + args.dump_models:
         if not name or name in ('.', '..') or '/' in name or chr(92) in name:
             parser.error('model names must be directory or filename prefixes, not paths')
@@ -344,29 +352,29 @@ def main():
     rng = np.random.default_rng(args.seed)
     features, per_au, feature_coverage = get_features(args.root, args.folds, args.models)
     identity, identity_coverage = get_identity(args.root, args.folds, args.models, args.identity_threshold)
-    scores = get_scores(args.root, args.folds, args.dump_models)
+    scores = get_scores(args.root, args.folds, args.dump_models, args.models)
     if features.empty or per_au.empty or identity.empty:
         raise ValueError('no paired features, PD AU features or identity observations')
     rows = []
     for family, clips in features.groupby('family'):
         for cohort, subset in [('all', clips), ('PD', clips[clips.label == 1])]:
             rows.append(dict(domain='feature_mae_train_sd', family=family, cohort=cohort,
-                             **mean_stats(subject_means(subset), args.iterations, rng)))
+                             **mean_stats(subject_means(subset, args.models), args.iterations, rng, args.models)))
     for cohort, subset in [('all', identity), ('PD', identity[identity.label == 1])]:
         rows.append(dict(domain='identity_cosine_distance', family='all', cohort=cohort,
-                         **mean_stats(subject_means(subset), args.iterations, rng)))
+                         **mean_stats(subject_means(subset, args.models), args.iterations, rng, args.models)))
     for family, group in scores.groupby('fam'):
         rows.append(dict(domain='classifier_auc', family=family, cohort='all',
-                         **auc_stats(group, args.iterations, rng)))
+                         **auc_stats(group, args.iterations, rng, args.models)))
     reference_rows = []
     for cohort, subset in [('all', identity), ('PD', identity[identity.label == 1])]:
-        subset = subset.dropna(subset=['template_real', 'template_base', 'template_f1'])
+        subset = subset.dropna(subset=['template_real', f'template_{args.models[0]}', f'template_{args.models[1]}'])
         if not subset.empty:
-            for model, column in zip(args.models, ('template_base', 'template_f1')):
+            for model, column in zip(args.models, (f'template_{args.models[0]}', f'template_{args.models[1]}')):
                 paired = subset[['fold', 'subject', 'label', 'template_real', column]].rename(
-                    columns={'template_real': 'base', column: 'f1'})
+                    columns={'template_real': args.models[0], column: args.models[1]})
                 reference_rows.append(dict(domain='identity_vs_other_real_template', family=model,
-                                           cohort=cohort, **mean_stats(subject_means(paired), args.iterations, rng)))
+                                           cohort=cohort, **mean_stats(subject_means(paired, args.models), args.iterations, rng, args.models)))
     results = add_fdr(pd.DataFrame(rows))
     au_rng = np.random.default_rng(args.seed + 1)
     au_rows = []
@@ -374,21 +382,20 @@ def main():
         au_name = f'AU{AU_NAMES[au_index]}' if au_index < len(AU_NAMES) else ''
         au_rows.append(dict(domain='per_au_PD', au_index=au_index, au_name=au_name,
                             n_videos=group.video.nunique(), n_families=group.family.nunique(),
-                            **mean_stats(subject_means(group), args.iterations, au_rng)))
+                            **mean_stats(subject_means(group, args.models), args.iterations, au_rng, args.models)))
     au_results = add_fdr(pd.DataFrame(au_rows)).sort_values('au_index')
     reference_results = add_fdr(pd.DataFrame(reference_rows)) if reference_rows else pd.DataFrame()
     assessment = identity_assessment(identity, args.models, args.iterations, rng,
                                      args.identity_threshold, args.identity_ni_margin)
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    model_columns = {'base': args.models[0], 'f1': args.models[1]}
-    results.rename(columns=model_columns).to_csv(args.out_dir / args.output, index=False)
-    au_results.rename(columns=model_columns).to_csv(
+    results.to_csv(args.out_dir / args.output, index=False)
+    au_results.to_csv(
         args.out_dir / 'per_au_PD_exploratory.csv', index=False)
-    identity.rename(columns=model_columns).to_csv(args.out_dir / 'identity_paired_videos.csv', index=False)
-    subject_means(identity).rename(columns=model_columns).to_csv(args.out_dir / 'identity_subjects.csv', index=False)
+    identity.to_csv(args.out_dir / 'identity_paired_videos.csv', index=False)
+    subject_means(identity, args.models).to_csv(args.out_dir / 'identity_subjects.csv', index=False)
     assessment.to_csv(args.out_dir / 'identity_assessment.csv', index=False)
-    reference_results.rename(columns={'family': 'model', 'base': 'real_distance',
-                                      'f1': 'swap_distance'}).to_csv(
+    reference_results.rename(columns={'family': 'model', args.models[0]: 'real_distance',
+                                      args.models[1]: 'swap_distance'}).to_csv(
         args.out_dir / 'identity_reference.csv', index=False)
     metadata = dict(folds=args.folds, models=args.models, dump_models=args.dump_models,
                     summary_filename=args.output, iterations=args.iterations, seed=args.seed,
@@ -405,11 +412,11 @@ def main():
                     'frames; target identity, external recognizer and verification calibration are not evaluated. '
                     'User-provided thresholds and margins are not calibrated or justified by this script.')
     (args.out_dir / 'coverage_and_methods.json').write_text(json.dumps(metadata, indent=2), encoding='utf-8')
-    print(results.rename(columns=model_columns).to_string(index=False, float_format=lambda value: f'{value:.4f}'))
+    print(results.to_string(index=False, float_format=lambda value: f'{value:.4f}'))
     if not reference_results.empty:
         print('\nReal-versus-swap distances to the other-video real template:')
-        print(reference_results.rename(columns={'family': 'model', 'base': 'real_distance',
-                                                'f1': 'swap_distance'}).to_string(index=False,
+        print(reference_results.rename(columns={'family': 'model', args.models[0]: 'real_distance',
+                                                args.models[1]: 'swap_distance'}).to_string(index=False,
                                                 float_format=lambda value: f'{value:.4f}'))
     print('\nIdentity assessment:')
     print(assessment.to_string(index=False, float_format=lambda value: f'{value:.4f}'))

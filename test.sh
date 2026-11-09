@@ -80,31 +80,35 @@ for i in 1 2 3 4 5; do
   done
   python compare_swap.py --train $T \
      --real video_samples/fold${i}/fold_features_act.csv \
-     --swap output/test_samples/f1_v3_wall_fold${i}/swap_features_act.csv \
+     --swap output/test_samples/f1_wfold_fold${i}/swap_features_act.csv \
      --fams lvl,alvl,std,astd,amp,aamp,act,aact,var7,avar7,vel,avel \
-     --dump results/dump_f1v3wall_fold${i}.csv \
-     --contrib results/contrib_f1v3wall_fold${i}.csv \
-     --out results/summary_f1v3wall_fold${i}.csv
+     --dump results/dump_f1wfold_fold${i}.csv \
+     --contrib results/contrib_f1wfold_fold${i}.csv \
+     --out results/summary_f1wfold_fold${i}.csv
 done
 # lvl,alvl,std,astd,amp,aamp,act,aact,
 python aggregate_folds.py \
-    -i results/dump_f1v3wall_fold1.csv \
-        results/dump_f1v3wall_fold2.csv \
-        results/dump_f1v3wall_fold3.csv \
-        results/dump_f1v3wall_fold4.csv \
-        results/dump_f1v3wall_fold5.csv \
-    -o results/aggregate_f1v3wall.csv
+    -i results/dump_f1wfold_fold1.csv \
+        results/dump_f1wfold_fold2.csv \
+        results/dump_f1wfold_fold3.csv \
+        results/dump_f1wfold_fold4.csv \
+        results/dump_f1wfold_fold5.csv \
+    -o results/aggregate_f1wfold.csv
 
 # python neutral_vs_active.py --real ../UT_data/test --swap output/aus/au0_w_s1 --thr 0.003
 #output/test_samples/base_s2/swap_features_act.csv output/test_samples/base_s3/swap_features_act.csv \
 
 python compare_models_stat.py \
-    --models f1_wall f1_v3_wall \
-    --dump-models f1 f1v3wall \
-    --num-folds 4 \
-    --out-dir results/model_comparison/f1_vs_f1v3wall \
-    --output f1_vs_f1v3wall.csv \
+    --models f1_wall f1_wfold \
+    --dump-models f1 f1wfold \
+    --num-folds 5 \
+    --out-dir results/model_comparison/f1wall_vs_f1wfold \
+    --output f1wall_vs_f1wfold.csv \
     --identity-threshold 0.5 --identity-ni-margin 0.1
+
+python compare_openface.py --models f1_wall f1_wfold --num-folds 5 \
+  --iterations 10000 --out-dir results/openface_f1wall_vs_f1wfold
+
 
 python XGBoost_CV.py \
     --out_dir output/xgboost \

@@ -160,8 +160,7 @@ test.ipynb
 csv_adapter.py
 cv_scores_all
 extract_real_npy.py
-.gitignore
-.gitignore
+
 XGBoost_CV.py
 pd_features.py
 neutral_vs_active.py
@@ -170,11 +169,5 @@ extra_tests.py
 id_extract.py
 pd_analysis.py
 video_evaluation.py
-.gitignore
-pd_analysis.py
-pd_analysis.py
 readme_draft.md
-video_evaluation.py
-pd_analysis.py
-video_evaluation.py
-pd_analysis.py
+video_samples
