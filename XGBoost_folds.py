@@ -32,6 +32,7 @@ if SUB not in df:
     df[SUB] = df["name"].str.extract(r"((?:PD|HC)-S\d+)")[0]
 df = df[~df[SUB].isin(a.exclude)]
 fo = pd.read_csv(a.folds)
+fo["fold"] = fo["fold"] + 1  # folds.csv is 0-based; report folds as 1..5
 df["fold"] = df[SUB].map(dict(zip(fo[SUB], fo["fold"])))
 assert df["fold"].notna().all(), sorted(df[df["fold"].isna()][SUB].unique())
 fams = a.fams.split(",")
@@ -110,3 +111,16 @@ w = np.round(a.w_min + (a.w_max - a.w_min) * mm(au)).astype(int)
 np.save(f"{a.out_dir}/au_weights.npy", w)
 open(f"{a.out_dir}/au_weights.txt", "w").write(" ".join(map(str, w)) + "\n")
 print("\nAU weights:", w)
+
+# per-fold AU weights: built ONLY from the model trained on the other folds
+# (no information from the held-out fold), so they can be used to fine-tune the fold-k model.
+I["au"] = I["feature"].str.extract(r"_(\d+)$")[0].astype(int)
+WF = {}
+for k, g in I.groupby("fold"):
+    auk = g.groupby("au")["score"].max().reindex(range(a.numAU)).fillna(0).values
+    wk = np.round(a.w_min + (a.w_max - a.w_min) * mm(auk)).astype(int)
+    WF[int(k)] = wk
+    np.save(f"{a.out_dir}/au_weights_fold{k}.npy", wk)
+    open(f"{a.out_dir}/au_weights_fold{k}.txt", "w").write(" ".join(map(str, wk)) + "\n")
+    print(f"AU weights fold {k}:", wk)
+pd.DataFrame(WF).T.rename_axis("fold").to_csv(f"{a.out_dir}/au_weights_per_fold.csv")
