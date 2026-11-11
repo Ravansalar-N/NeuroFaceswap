@@ -62,15 +62,14 @@ def get_features(root, folds, models):
                 label = int(original.iloc[idx].label)
                 data.append(dict(fold=fold, subject=subject, label=label, family=family,
                                  video=name, **{models[0]: error[0], models[1]: error[1]}))
-                if label == 1:
-                    for col_idx in np.flatnonzero(mask):
-                        suffix = columns[col_idx].rsplit('_', 1)[-1]
-                        if not suffix.isdigit():
-                            continue
-                        au_data.append(dict(fold=fold, subject=subject, label=label,
-                                            family=family, video=name, au_index=int(suffix),
-                                            **{models[0]: abs(arrays[1][idx, col_idx] - arrays[0][idx, col_idx]) / sd[columns[col_idx]],
-                                               models[1]: abs(arrays[2][idx, col_idx] - arrays[0][idx, col_idx]) / sd[columns[col_idx]]}))
+                for col_idx in np.flatnonzero(mask):
+                    suffix = columns[col_idx].rsplit('_', 1)[-1]
+                    if not suffix.isdigit():
+                        continue
+                    au_data.append(dict(fold=fold, subject=subject, label=label,
+                                        family=family, video=name, au_index=int(suffix),
+                                        **{models[0]: abs(arrays[1][idx, col_idx] - arrays[0][idx, col_idx]) / sd[columns[col_idx]],
+                                           models[1]: abs(arrays[2][idx, col_idx] - arrays[0][idx, col_idx]) / sd[columns[col_idx]]}))
     return pd.DataFrame(data), pd.DataFrame(au_data), coverage
 
 
@@ -278,9 +277,9 @@ def summarize(frame, points, boot, permutation, iterations, models):
                 **{models[0]: point[0], models[1]: point[1]})
 
 
-def add_fdr(results):
+def add_fdr(results, group_columns=('domain',)):
     results['p_fdr_bh'] = np.nan
-    for _, index in results.groupby('domain').groups.items():
+    for _, index in results.groupby(list(group_columns)).groups.items():
         p_values = results.loc[index, 'p_value'].to_numpy()
         order = np.argsort(p_values)
         adjusted = p_values[order] * len(order) / np.arange(1, len(order) + 1)
@@ -347,14 +346,14 @@ def main():
             parser.error('model names must be directory or filename prefixes, not paths')
     if Path(args.output).name != args.output or chr(92) in args.output or not args.output.lower().endswith('.csv'):
         parser.error('--output must be a CSV filename without directories')
-    if args.output in ('identity_paired_videos.csv', 'identity_subjects.csv', 'identity_assessment.csv', 'identity_reference.csv', 'per_au_PD_exploratory.csv'):
+    if args.output in ('identity_paired_videos.csv', 'identity_subjects.csv', 'identity_assessment.csv', 'identity_reference.csv', 'per_au_PD_exploratory.csv', 'per_au_family_exploratory.csv', 'per_au_family_PD_exploratory.csv', 'per_au_family_HC_exploratory.csv', 'per_au_family_all_exploratory.csv'):
         parser.error('--output conflicts with a supporting output filename')
     rng = np.random.default_rng(args.seed)
     features, per_au, feature_coverage = get_features(args.root, args.folds, args.models)
     identity, identity_coverage = get_identity(args.root, args.folds, args.models, args.identity_threshold)
     scores = get_scores(args.root, args.folds, args.dump_models, args.models)
     if features.empty or per_au.empty or identity.empty:
-        raise ValueError('no paired features, PD AU features or identity observations')
+        raise ValueError('no paired features, AU features or identity observations')
     rows = []
     for family, clips in features.groupby('family'):
         for cohort, subset in [('all', clips), ('PD', clips[clips.label == 1])]:
@@ -378,19 +377,33 @@ def main():
     results = add_fdr(pd.DataFrame(rows))
     au_rng = np.random.default_rng(args.seed + 1)
     au_rows = []
-    for au_index, group in per_au.groupby('au_index'):
-        au_name = f'AU{AU_NAMES[au_index]}' if au_index < len(AU_NAMES) else ''
-        au_rows.append(dict(domain='per_au_PD', au_index=au_index, au_name=au_name,
-                            n_videos=group.video.nunique(), n_families=group.family.nunique(),
-                            **mean_stats(subject_means(group, args.models), args.iterations, au_rng, args.models)))
-    au_results = add_fdr(pd.DataFrame(au_rows)).sort_values('au_index')
+    for (family, au_index), group in per_au.groupby(['family', 'au_index']):
+        au_name = f'AU{AU_NAMES[au_index]}' if 0 <= au_index < len(AU_NAMES) else ''
+        for cohort, subset in [('all', group),
+                               ('PD', group[group.label == 1]),
+                               ('HC', group[group.label == 0])]:
+            if subset.empty:
+                continue
+            au_rows.append(dict(
+                domain='per_au_family', family=family, cohort=cohort,
+                au_index=au_index, au_name=au_name,
+                n_videos=len(subset[['fold', 'video']].drop_duplicates()),
+                n_families=1,
+                **mean_stats(subject_means(subset, args.models),
+                             args.iterations, au_rng, args.models)))
+    # Adjust across available AUs separately within each family and cohort.
+    au_results = add_fdr(pd.DataFrame(au_rows),
+                         group_columns=('domain', 'family', 'cohort'))
+    au_results = au_results.sort_values(['cohort', 'family', 'au_index'])
     reference_results = add_fdr(pd.DataFrame(reference_rows)) if reference_rows else pd.DataFrame()
     assessment = identity_assessment(identity, args.models, args.iterations, rng,
                                      args.identity_threshold, args.identity_ni_margin)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     results.to_csv(args.out_dir / args.output, index=False)
-    au_results.to_csv(
-        args.out_dir / 'per_au_PD_exploratory.csv', index=False)
+    au_results.to_csv(args.out_dir / 'per_au_family_exploratory.csv', index=False)
+    for cohort in ('PD', 'HC', 'all'):
+        au_results.loc[au_results.cohort == cohort].to_csv(
+            args.out_dir / f'per_au_family_{cohort}_exploratory.csv', index=False)
     identity.to_csv(args.out_dir / 'identity_paired_videos.csv', index=False)
     subject_means(identity, args.models).to_csv(args.out_dir / 'identity_subjects.csv', index=False)
     assessment.to_csv(args.out_dir / 'identity_assessment.csv', index=False)
