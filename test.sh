@@ -54,21 +54,21 @@ for i in 1 2 3 4 5; do
         --log_frep 50 \
         --total_step 200 \
         --fold $i \
-        --run_name f1_wfold_fold$i \
+        --run_name f1_whand_fold$i \
         --out_root ./output/test_samples \
         --load_lambda_au \
-        --lambda_au_path ./output/xgb_folds/au_weights_fold${i}.npy
+        --lambda_au_path ./output/xgboost/au_weights_hand.npy
 
     python main.py \
         --phase test \
-        --load_pretrain ./checkpoints/finetune/f1_wfold_fold$i \
-        --run_name f1_wfold_fold$i \
+        --load_pretrain ./checkpoints/finetune/f1_whand_fold$i \
+        --run_name f1_whand_fold$i \
         --out_root ./output/test_samples \
         --clip_dir video_samples/fold$i \
         --which_epoch 200
     
-    python pd_features_active.py --npy_dir output/test_samples/f1_wfold_fold$i \
-        --out_csv output/test_samples/f1_wfold_fold${i}/swap_features_act.csv \
+    python pd_features_active.py --npy_dir output/test_samples/f1_whand_fold$i \
+        --out_csv output/test_samples/f1_whand_fold${i}/swap_features_act.csv \
         --mask_dir video_samples/fold$i
 
 done
@@ -99,11 +99,11 @@ python aggregate_folds.py \
 #output/test_samples/base_s2/swap_features_act.csv output/test_samples/base_s3/swap_features_act.csv \
 
 python compare_models_stat.py \
-    --models f1_wall f1_wfold \
-    --dump-models f1 f1wfold \
+    --models base f1_wall \
+    --dump-models base f1 \
     --num-folds 5 \
-    --out-dir results/model_comparison/f1wall_vs_f1wfold \
-    --output f1wall_vs_f1wfold.csv \
+    --out-dir results/model_comparison/base_vs_f1wall \
+    --output base_vs_f1wall.csv \
     --identity-threshold 0.5 --identity-ni-margin 0.1
 
 python compare_openface.py --models f1_wall f1_wfold --num-folds 5 \
@@ -172,3 +172,11 @@ python XGBoost_folds.py \
   --folds folds.csv \
   --fams lvl,std,amp,var7,vel,act \
   --out_dir output/xgb_folds
+
+
+python demo.py --video ../UT_data/HC-S31/HC-S31-E07.mp4 \
+    --phase test \
+    --load_pretrain ./checkpoints/finetune/base_fold1 \
+    --which_epoch 200 \
+    --identity id_imgs/f1.png \
+    --output results/videos/HC-S31-E07-f1-base.mp4
